@@ -19,10 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-This licence covers STRAND's own code. Code and assets from other projects keep
-their own licences: see THIRD_PARTY_NOTICES.md and assets/LICENSES.md. In
-particular src/world/height/erosion.ts is under the Mozilla Public License 2.0
-(LICENSES/MPL-2.0.txt).
