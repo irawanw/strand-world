@@ -1,0 +1,44 @@
+{
+  "default": {
+    "REAL_SHADOW": "",
+    "SHADOW_PCF": "1",
+    "SHADOW_VEG_PCF": "1",
+    "REAL_GRASS_STRIP": "",
+    "REAL_GRASS_TINT": "",
+    "REAL_CARDS": ""
+  },
+  "grass": {
+    "REAL_SHADOW": "",
+    "SHADOW_PCF": "1",
+    "SHADOW_VEG_PCF": "1",
+    "REAL_GRASS_STRIP": "",
+    "REAL_GRASS_TINT": "",
+    "REAL_CARDS": ""
+  },
+  "moss": {
+    "REAL_SHADOW": "",
+    "SHADOW_PCF": "1",
+    "SHADOW_VEG_PCF": "1",
+    "REAL_GRASS_STRIP": "",
+    "REAL_GRASS_TINT": "",
+    "REAL_CARDS": "",
+    "MOSS": ""
+  },
+  "near": {
+    "REAL_SHADOW": "",
+    "SHADOW_PCF": "1",
+    "SHADOW_VEG_PCF": "1",
+    "REAL_GRASS_STRIP": "",
+    "REAL_GRASS_TINT": "",
+    "REAL_CARDS": "",
+    "NEAR": ""
+  },
+  "turf": {
+    "REAL_SHADOW": "",
+    "SHADOW_PCF": "1",
+    "SHADOW_VEG_PCF": "1",
+    "REAL_GRASS_STRIP": "",
+    "REAL_GRASS_TINT": "",
+    "REAL_CARDS": ""
+  }
+}

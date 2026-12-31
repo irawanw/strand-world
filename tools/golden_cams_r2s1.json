@@ -1,0 +1,7 @@
+[
+ {
+  "name": "s1",
+  "cam": "-1842.0,-4043.4,24.7,-1.96,-0.45,8.40",
+  "note": "R2b (planner 01:17): the 1.7 m eye 2 m out from the FACE of ONE rock - the scale-1.17 stone at (-1846.1,-4045.1), footprint 2.37 m, ground 22.85 (tools/hab_rocks.mjs). The camera stands on the up-slope side, inside the m3 cam's known-good ground band (23-24 m), looking inland so the frame carries the foot and the sward and not the sea."
+ }
+]

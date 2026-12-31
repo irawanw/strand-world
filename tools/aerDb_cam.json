@@ -1,0 +1,7 @@
+[
+ {
+  "name": "aerDb",
+  "cam": "-2023.4,-4384.1,284.3,2.5600,-1.4500,8.40",
+  "note": "FIX.1b: the brief's straight-down cam (y 120) was also inside the hill; 120 m of clearance, pitch -83 deg."
+ }
+]

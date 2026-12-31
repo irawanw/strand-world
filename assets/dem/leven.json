@@ -1,0 +1,199 @@
+{
+  "window": "leven",
+  "note": "Loch Leven, Scotland: sea loch, islets, native oakwood shores, peaks to 1014 m",
+  "centreLon": -5.192884,
+  "centreLat": 56.666173,
+  "spanM": 16000,
+  "n": 1024,
+  "cellM": 15.625,
+  "format": {
+    "version": 2,
+    "unit": "decimetres",
+    "mmPerUnit": 100,
+    "storedQuantumM": 0.1
+  },
+  "source": "mh",
+  "sourceAttribution": "Mapterhorn terrain tiles (terrarium encoding), https://tiles.mapterhorn.com",
+  "decoder": "whidrubeld/three-map-terrain @5a1c57741d9b (MIT): h = R*256 + G + B/256 - 32768",
+  "zoom": 12,
+  "tiles": [
+    {
+      "z": 12,
+      "x": 1987,
+      "y": 1260,
+      "status": "cache",
+      "uniq": 214012,
+      "minM": 0,
+      "maxM": 728.5
+    },
+    {
+      "z": 12,
+      "x": 1988,
+      "y": 1260,
+      "status": "cache",
+      "uniq": 158324,
+      "minM": 0,
+      "maxM": 594
+    },
+    {
+      "z": 12,
+      "x": 1989,
+      "y": 1260,
+      "status": "cache",
+      "uniq": 239635,
+      "minM": 120,
+      "maxM": 617
+    },
+    {
+      "z": 12,
+      "x": 1990,
+      "y": 1260,
+      "status": "cache",
+      "uniq": 234731,
+      "minM": -1,
+      "maxM": 987.5
+    },
+    {
+      "z": 12,
+      "x": 1987,
+      "y": 1261,
+      "status": "cache",
+      "uniq": 56404,
+      "minM": 0,
+      "maxM": 440
+    },
+    {
+      "z": 12,
+      "x": 1988,
+      "y": 1261,
+      "status": "cache",
+      "uniq": 131509,
+      "minM": -1,
+      "maxM": 781.5
+    },
+    {
+      "z": 12,
+      "x": 1989,
+      "y": 1261,
+      "status": "cache",
+      "uniq": 196285,
+      "minM": -1,
+      "maxM": 950
+    },
+    {
+      "z": 12,
+      "x": 1990,
+      "y": 1261,
+      "status": "cache",
+      "uniq": 225527,
+      "minM": -1,
+      "maxM": 966.5
+    },
+    {
+      "z": 12,
+      "x": 1987,
+      "y": 1262,
+      "status": "cache",
+      "uniq": 118189,
+      "minM": 0,
+      "maxM": 461.5
+    },
+    {
+      "z": 12,
+      "x": 1988,
+      "y": 1262,
+      "status": "cache",
+      "uniq": 240489,
+      "minM": 20.5,
+      "maxM": 994.5
+    },
+    {
+      "z": 12,
+      "x": 1989,
+      "y": 1262,
+      "status": "cache",
+      "uniq": 239007,
+      "minM": 55,
+      "maxM": 1014
+    },
+    {
+      "z": 12,
+      "x": 1990,
+      "y": 1262,
+      "status": "cache",
+      "uniq": 253710,
+      "minM": 73.5,
+      "maxM": 1135
+    },
+    {
+      "z": 12,
+      "x": 1987,
+      "y": 1263,
+      "status": "cache",
+      "uniq": 237583,
+      "minM": 0,
+      "maxM": 572.5
+    },
+    {
+      "z": 12,
+      "x": 1988,
+      "y": 1263,
+      "status": "cache",
+      "uniq": 233790,
+      "minM": 0,
+      "maxM": 676.5
+    },
+    {
+      "z": 12,
+      "x": 1989,
+      "y": 1263,
+      "status": "cache",
+      "uniq": 238155,
+      "minM": 11.5,
+      "maxM": 953.5
+    },
+    {
+      "z": 12,
+      "x": 1990,
+      "y": 1263,
+      "status": "cache",
+      "uniq": 230531,
+      "minM": 0,
+      "maxM": 862.5
+    }
+  ],
+  "metrics": {
+    "before": 0,
+    "after": 0,
+    "holesPct": 0,
+    "below0Pct": 2.58,
+    "minM": -1.6,
+    "maxM": 1013.5,
+    "roughM": 2.999,
+    "seamCols": 0,
+    "seamRows": 0,
+    "worstSeamX": 0,
+    "score": 0,
+    "seams": {
+      "colMedianM": 2.868,
+      "rowMedianM": 3.213,
+      "cols": [],
+      "rows": []
+    },
+    "seaClampedPct": 2.58,
+    "fixedCols": 0,
+    "fixedRows": 0
+  },
+  "alternatives": [
+    {
+      "source": "aws",
+      "score": 7.31,
+      "holesPct": 0,
+      "roughM": 2.982,
+      "seamCols": 0,
+      "seamRows": 3
+    }
+  ],
+  "sha256": "58127857f41fdca65affdec9bcba8e0883118ad0e4d9e6958813d0522b4bdee6",
+  "bytes": 2097216
+}

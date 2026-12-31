@@ -1,0 +1,7 @@
+[
+ {
+  "name": "aer3b",
+  "cam": "-2023.4,-4384.1,284.3,2.5600,-0.6625,8.40",
+  "note": "FIX.1b: the brief's aer3 (y 120) is 44 m inside the hill; its plate was pure haze (lum 213). Same line of sight at 120 m of ground clearance."
+ }
+]

@@ -1,0 +1,12 @@
+{
+  "base": {
+    "REAL_SHADOW": "",
+    "SHADOW_PCF": "5",
+    "SHADOW_VEG_PCF": "1"
+  },
+  "pair": {
+    "REAL_SHADOW": "",
+    "SHADOW_PCF": "5",
+    "SHADOW_VEG_PCF": "1"
+  }
+}

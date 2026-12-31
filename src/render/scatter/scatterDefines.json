@@ -1,0 +1,92 @@
+{
+  "rock0": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5"
+  },
+  "rock0live": {},
+  "rock1": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5"
+  },
+  "rock1live": {},
+  "rock2": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5"
+  },
+  "rock2live": {},
+  "rock3": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5"
+  },
+  "rock3live": {},
+  "rock4": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5"
+  },
+  "rock4live": {},
+  "rock5": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5"
+  },
+  "rock5live": {},
+  "rock0depth": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5",
+    "SHADOW_PASS": ""
+  },
+  "rock0livedepth": {
+    "SHADOW_PASS": ""
+  },
+  "rock1depth": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5",
+    "SHADOW_PASS": ""
+  },
+  "rock1livedepth": {
+    "SHADOW_PASS": ""
+  },
+  "rock2depth": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5",
+    "SHADOW_PASS": ""
+  },
+  "rock2livedepth": {
+    "SHADOW_PASS": ""
+  },
+  "rock3depth": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5",
+    "SHADOW_PASS": ""
+  },
+  "rock3livedepth": {
+    "SHADOW_PASS": ""
+  },
+  "rock4depth": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5",
+    "SHADOW_PASS": ""
+  },
+  "rock4livedepth": {
+    "SHADOW_PASS": ""
+  },
+  "rock5depth": {
+    "REAL_SHADOW": "",
+    "REAL_HORIZON": "",
+    "SHADOW_PCF": "5",
+    "SHADOW_PASS": ""
+  },
+  "rock5livedepth": {
+    "SHADOW_PASS": ""
+  }
+}

@@ -1,0 +1,274 @@
+{
+  "window": "isafjordur",
+  "note": "Isafjordurdjup: basalt plateaus 600-900 m, steep fjord walls, open sea, a lake",
+  "centreLon": -23.08,
+  "centreLat": 66.05,
+  "spanM": 16000,
+  "n": 1024,
+  "cellM": 15.625,
+  "format": {
+    "version": 2,
+    "unit": "decimetres",
+    "mmPerUnit": 100,
+    "storedQuantumM": 0.1
+  },
+  "source": "mh",
+  "sourceAttribution": "Mapterhorn terrain tiles (terrarium encoding), https://tiles.mapterhorn.com",
+  "decoder": "whidrubeld/three-map-terrain @5a1c57741d9b (MIT): h = R*256 + G + B/256 - 32768",
+  "zoom": 12,
+  "tiles": [
+    {
+      "z": 12,
+      "x": 1783,
+      "y": 1035,
+      "status": "cache",
+      "uniq": 233450,
+      "minM": 0.5,
+      "maxM": 703.5
+    },
+    {
+      "z": 12,
+      "x": 1784,
+      "y": 1035,
+      "status": "cache",
+      "uniq": 219944,
+      "minM": 0,
+      "maxM": 718
+    },
+    {
+      "z": 12,
+      "x": 1785,
+      "y": 1035,
+      "status": "cache",
+      "uniq": 26530,
+      "minM": 0,
+      "maxM": 143.5
+    },
+    {
+      "z": 12,
+      "x": 1786,
+      "y": 1035,
+      "status": "cache",
+      "uniq": 5420,
+      "minM": 0,
+      "maxM": 126.5
+    },
+    {
+      "z": 12,
+      "x": 1787,
+      "y": 1035,
+      "status": "blank"
+    },
+    {
+      "z": 12,
+      "x": 1783,
+      "y": 1036,
+      "status": "cache",
+      "uniq": 214634,
+      "minM": 16,
+      "maxM": 777.5
+    },
+    {
+      "z": 12,
+      "x": 1784,
+      "y": 1036,
+      "status": "cache",
+      "uniq": 167379,
+      "minM": -1,
+      "maxM": 718.5
+    },
+    {
+      "z": 12,
+      "x": 1785,
+      "y": 1036,
+      "status": "cache",
+      "uniq": 195385,
+      "minM": 0,
+      "maxM": 667.5
+    },
+    {
+      "z": 12,
+      "x": 1786,
+      "y": 1036,
+      "status": "cache",
+      "uniq": 104141,
+      "minM": -0.5,
+      "maxM": 616
+    },
+    {
+      "z": 12,
+      "x": 1787,
+      "y": 1036,
+      "status": "blank"
+    },
+    {
+      "z": 12,
+      "x": 1783,
+      "y": 1037,
+      "status": "cache",
+      "uniq": 214660,
+      "minM": 114,
+      "maxM": 780.5
+    },
+    {
+      "z": 12,
+      "x": 1784,
+      "y": 1037,
+      "status": "cache",
+      "uniq": 229705,
+      "minM": -1,
+      "maxM": 800.5
+    },
+    {
+      "z": 12,
+      "x": 1785,
+      "y": 1037,
+      "status": "cache",
+      "uniq": 244016,
+      "minM": 117,
+      "maxM": 832.5
+    },
+    {
+      "z": 12,
+      "x": 1786,
+      "y": 1037,
+      "status": "cache",
+      "uniq": 149561,
+      "minM": -0.5,
+      "maxM": 665
+    },
+    {
+      "z": 12,
+      "x": 1787,
+      "y": 1037,
+      "status": "cache",
+      "uniq": 51776,
+      "minM": -0.5,
+      "maxM": 287.5
+    },
+    {
+      "z": 12,
+      "x": 1783,
+      "y": 1038,
+      "status": "cache",
+      "uniq": 222497,
+      "minM": 58.5,
+      "maxM": 805
+    },
+    {
+      "z": 12,
+      "x": 1784,
+      "y": 1038,
+      "status": "cache",
+      "uniq": 231095,
+      "minM": 96.5,
+      "maxM": 860
+    },
+    {
+      "z": 12,
+      "x": 1785,
+      "y": 1038,
+      "status": "cache",
+      "uniq": 207676,
+      "minM": 0,
+      "maxM": 779.5
+    },
+    {
+      "z": 12,
+      "x": 1786,
+      "y": 1038,
+      "status": "cache",
+      "uniq": 169603,
+      "minM": 0,
+      "maxM": 556
+    },
+    {
+      "z": 12,
+      "x": 1787,
+      "y": 1038,
+      "status": "cache",
+      "uniq": 140181,
+      "minM": 0,
+      "maxM": 528
+    },
+    {
+      "z": 12,
+      "x": 1783,
+      "y": 1039,
+      "status": "cache",
+      "uniq": 228379,
+      "minM": 31,
+      "maxM": 746
+    },
+    {
+      "z": 12,
+      "x": 1784,
+      "y": 1039,
+      "status": "cache",
+      "uniq": 242518,
+      "minM": 48,
+      "maxM": 901.5
+    },
+    {
+      "z": 12,
+      "x": 1785,
+      "y": 1039,
+      "status": "cache",
+      "uniq": 186095,
+      "minM": -2,
+      "maxM": 644.5
+    },
+    {
+      "z": 12,
+      "x": 1786,
+      "y": 1039,
+      "status": "cache",
+      "uniq": 225881,
+      "minM": 2,
+      "maxM": 643
+    },
+    {
+      "z": 12,
+      "x": 1787,
+      "y": 1039,
+      "status": "cache",
+      "uniq": 149705,
+      "minM": 0,
+      "maxM": 391
+    }
+  ],
+  "metrics": {
+    "before": 0,
+    "after": 0,
+    "holesPct": 4.9,
+    "below0Pct": 0.2,
+    "minM": -1,
+    "maxM": 860.1,
+    "roughM": 2.723,
+    "seamCols": 0,
+    "seamRows": 0,
+    "worstSeamX": 0,
+    "score": 0,
+    "seams": {
+      "colMedianM": 2.949,
+      "rowMedianM": 2.458,
+      "cols": [],
+      "rows": []
+    },
+    "seaClampedPct": 0.2,
+    "fixedCols": 0,
+    "fixedRows": 0
+  },
+  "alternatives": [
+    {
+      "source": "aws",
+      "score": 0,
+      "holesPct": 0,
+      "roughM": 3.302,
+      "seamCols": 0,
+      "seamRows": 0
+    }
+  ],
+  "sha256": "3163eb4b6244071c3e93ee83ca433a3674761437aad47dd3a13b2ecf7d44be9b",
+  "bytes": 2097216
+}

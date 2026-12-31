@@ -1,0 +1,37 @@
+[
+  {
+    "name": "c1",
+    "cam": "-1813.72,-4050.18,19.25,2.878,-0.28,8.40",
+    "note": "meadow slope, path, daisies, post, boulder (docs/realism/R0_baseline.md CP0.3)",
+    "flowerBox": "216,744,80,60",
+    "flowerNote": "CP1.12b, chosen ONCE from the c1 plate of this build and never moved: the bottom-most 80x60 window in the ground band holding >= 40 pixels of tight dandelion yellow (R>150, G>130, R-B>60, G-B>45, HSV saturation>0.38), then confirmed by eye on a crop - it is the nearest dandelion clump in the frame (mean saturation 0.512, 163 yellow px, no black rows inside). It is the keep-the-colour gate: the grade may not take the yellow out of the flowers."
+  },
+  {
+    "name": "h1",
+    "cam": "-1857.7,-4312.7,63.1,1.35,-0.095,8.40",
+    "note": "hillside overview, far meadow and groves",
+    "hollowBox": "1330,360,120,80",
+    "crestBox": "1220,725,120,80",
+    "boxNote": "CP1.9s, chosen ONCE on the ?real=1&dbg=66 plate of this build and never moved. The view paints the terrain as R=G=B, so a 120x80 window is scored on its PAINTED pixels only (|R-G| and |G-B| < 6, window needs >=40 % painted) and ranked by their mean code: hollowBox is the darkest such window in the frame (222.4 codes = horizonSkyVis 0.872, the far ground where the ridge line closes the sky), crestBox the brightest (225.0 codes = 0.882, the open near slope). Both sit on terrain, not on blades or rocks. The pair is the CP1.9s look gate; the 2.6-code spread of the map itself is the finding - see docs/realism/LEDGER.md CP1.9s."
+  },
+  {
+    "name": "f1",
+    "cam": "-1900,-4020,39.7,2.878,-0.10,8.40",
+    "note": "meadow under five broadleaf, dandelions and daisies in the near sward, sun from the side (planner picked proposal A, 11-10 08:46; published /review/rl0/f1a.jpg)",
+    "shadeBox": "260,480,120,80",
+    "litBox": "700,480,120,80",
+    "boxNote": "CP1.12, chosen ONCE on the CP1.11b-look f1 plate (bench/golden/cp112_basef1) and never moved: shadeBox is grass inside the big shrub's cast shadow (p50 28.8, p98 94 - little sun leak through the blades), litBox is sunlit grass in the SAME y band so it is the same distance and the same view angle. Gate: shade p50 / lit p50 0.35-0.55, and shade B/G >= lit B/G + 0.05."
+  },
+  {
+    "name": "sun1",
+    "cam": "-1857.7,-4312.7,63.1,4.367,0.45,8.40",
+    "note": "the sun framed in the near conifers (derived from h1 in CP1.11: h1's own pitch cannot frame the disc). Plate for the halo and the crown-against-sky bloom check.",
+    "crownSkyBox": "1300,100,120,80",
+    "boxNote": "CP1.12: crown of the near conifer against open sky, ~160 px right of the disc - the edge that went cyan when the sky itself bloomed. p50 233 (sky), p2 45 (needles): a mix, so a tint on the crown moves the mean."
+  },
+  {
+    "name": "m1",
+    "cam": "-1813.72,-4050.18,19.25,2.878,-0.60,8.40",
+    "note": "macro: the path edge 1.5 m away. Shoot with --query '&crouch=1' (CP0.4): the crouch stance lowers the eye to PLAYER_V1.crouchEyeM (0.85 m), so the y in this string is only the starting point."
+  }
+]

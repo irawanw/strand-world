@@ -1,0 +1,535 @@
+{
+  "format": "strand-mat-3",
+  "size": 1024,
+  "srSize": 512,
+  "layers": [
+    {
+      "id": "grass_ground",
+      "asset": "sparse_grass",
+      "roughness": 0.94,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 417772,
+          "sha256": "a45f8787992c54f10da48eb8abc5bb00df753ac7f939f0286688bc03ba22c11d"
+        },
+        "detail": {
+          "bytes": 746932,
+          "sha256": "6f021a460c5f3d73802a064bbf27888277e27f2c9a0ff0f911dd38e8d0778358"
+        },
+        "srao": {
+          "bytes": 105874,
+          "sha256": "a863135b33031b4d054ebb28f9766f1b82bd2b30010ab9e4501441c4a6888773"
+        }
+      }
+    },
+    {
+      "id": "forest_floor",
+      "asset": "mossy_rock",
+      "roughness": 0.81,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 505212,
+          "sha256": "47013d4c3cf6268081ad18dc416aeb86be40993436c9ff752308d3352344125f"
+        },
+        "detail": {
+          "bytes": 477444,
+          "sha256": "4dde79159bd2c80a3084a5bfcc771c3500beec313eaecaed37cb40bdb83df18a"
+        },
+        "srao": {
+          "bytes": 48578,
+          "sha256": "c4fd44ad7d3383fead0c961ffa85007e2bb40372b6da3f71e225f1cdb5cac485"
+        }
+      }
+    },
+    {
+      "id": "dirt",
+      "asset": "stony_dirt_path",
+      "roughness": 0.87,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 619438,
+          "sha256": "073700b1566732ba1c6f5b90d86137b45fce533593c97db333a72141450e4374"
+        },
+        "detail": {
+          "bytes": 727692,
+          "sha256": "07c9f4680f68943a6f5f07cbec27da28562829b2a7a5c5e099dad829aa98ff4f"
+        },
+        "srao": {
+          "bytes": 76590,
+          "sha256": "6726071438db549b8bf3eb47b26855604263d9f400df70ac725db8bb0bbc47ee"
+        }
+      }
+    },
+    {
+      "id": "gravel",
+      "asset": "gravel_ground_01",
+      "roughness": 0.87,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 624286,
+          "sha256": "6708ff5fcb3036d8f063e3c544e2061a5c8ef8ad3893e74c252a172981df12f3"
+        },
+        "detail": {
+          "bytes": 640584,
+          "sha256": "378cfa1705312b17cadee1e96b3a10f64347a586ab73c993cde59c18280cba63"
+        },
+        "srao": {
+          "bytes": 43286,
+          "sha256": "254b8d6e3f022fd27eebda7d1df7aaec95e75a796a7c780e36b3cec2706492d6"
+        }
+      }
+    },
+    {
+      "id": "rock",
+      "asset": "rocky_terrain_02",
+      "roughness": 0.96,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 343826,
+          "sha256": "d82d23bb03a2c8104ebb4c75481a8bb108b6da585dd460d1cf83282b81a26bc9"
+        },
+        "detail": {
+          "bytes": 479756,
+          "sha256": "7560cf5d25c5576c4a5e039e79fe41f99a32780d132e84af245f07b7ae924559"
+        },
+        "srao": {
+          "bytes": 14952,
+          "sha256": "dc53b7480efa1d5a07b2c0fdda0a50575f6a3803fb502cad886d23968fd6b9e6"
+        }
+      }
+    },
+    {
+      "id": "cliff_rock",
+      "asset": "dark_rock",
+      "roughness": 0.8,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 112772,
+          "sha256": "ac616c870831010bacc67930d3a0d314a4b059fdbaa40b3e8a1436cc61efa268"
+        },
+        "detail": {
+          "bytes": 460500,
+          "sha256": "798fb5fecce194ce9af7889af2eb6e0e12e71b1d1eb8f099e94114bb1d6b2206"
+        },
+        "srao": {
+          "bytes": 49136,
+          "sha256": "6c623c3dc8b0b63f9786eeb65100a37f0a98c5e72a1f0cc7d6314838cfa623e7"
+        }
+      }
+    },
+    {
+      "id": "sand",
+      "asset": "coast_sand_01",
+      "roughness": 0.96,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 433134,
+          "sha256": "6d01c4e277bd6532d24f7986fc701548767265ff97a9b287037bdba7c07bc9e1"
+        },
+        "detail": {
+          "bytes": 563852,
+          "sha256": "1cbaccb4e9e55f0c174fb2ffbe9b0c1cf84aee903ecdeef258f29c6fbd189df2"
+        },
+        "srao": {
+          "bytes": 33462,
+          "sha256": "ec85c8f1328a46abe183b321bd8245a4e20f42a262fc8a11696ba051f174844c"
+        }
+      }
+    },
+    {
+      "id": "snow",
+      "asset": "Snow001",
+      "roughness": 0.62,
+      "hasRoughness": true,
+      "hasAO": false,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 43292,
+          "sha256": "afcf4ce978c2b750159cdc5d1a93e19657f3615b2b38bd7a7d2e464515c65de8"
+        },
+        "detail": {
+          "bytes": 341548,
+          "sha256": "49c883490b2f4ad93a41453b35af5e871db640fe972ccc9c697844d84a8c7f43"
+        },
+        "srao": {
+          "bytes": 18190,
+          "sha256": "dfdace26941b17281f308ede81ff376df7ef9d408b0390c8201ec8e1f9663875"
+        }
+      }
+    },
+    {
+      "id": "meadow_thatch",
+      "asset": "brown_mud_leaves_01",
+      "roughness": 0.92,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 560606,
+          "sha256": "ca660912a0353630382afc81dc6e599c303c0a1af529731890d7a736d607aee2"
+        },
+        "detail": {
+          "bytes": 779768,
+          "sha256": "021e66c06dfe1510f10130508013be8f7debae18c0bdeea2cbd403aa92c5f152"
+        },
+        "srao": {
+          "bytes": 104338,
+          "sha256": "5cdaca8565dfa3a6e56c70e90b90d7e0d76daff3181aab48393732a7099dafeb"
+        }
+      }
+    },
+    {
+      "id": "forest_litter",
+      "asset": "forest_ground_05",
+      "roughness": 0.9,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 208074,
+          "sha256": "a370620854c8d2a64fd9c5453d49acda09281f4669f2df639c2b4947a8770d4f"
+        },
+        "detail": {
+          "bytes": 594198,
+          "sha256": "9f8ae125267677700b6d04a2474caabfbb73e04eabe1696d5c3e6fd241914527"
+        },
+        "srao": {
+          "bytes": 77696,
+          "sha256": "5911280c0c5e3262a306b8c0aec21a9eefcbb5c8484d4a42f610277f7627db7a"
+        }
+      }
+    },
+    {
+      "id": "scree",
+      "asset": "river_small_rocks",
+      "roughness": 0.85,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 478020,
+          "sha256": "6b749484707a67b5c9effe876813be25c4703c44c82ac329fd6822cf75d03381"
+        },
+        "detail": {
+          "bytes": 689016,
+          "sha256": "ecca838dd4baf830a1de63dad487f5f395792ff2d03ddbcfed879a0bf6dd1431"
+        },
+        "srao": {
+          "bytes": 110062,
+          "sha256": "6bd2625d2902fd118160198ae75fc932141b84c046a02339c6691cf4b5859a5b"
+        }
+      }
+    },
+    {
+      "id": "v_aerial_grass_rock",
+      "asset": "aerial_grass_rock",
+      "roughness": 0.94,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 458572,
+          "sha256": "ec26e2183c3b45ba10949f33c1ede4f408fdf36a55ef9511686c39033ccf5d42"
+        },
+        "detail": {
+          "bytes": 539612,
+          "sha256": "0ad07fcbe05f23b2893190d7c158b789e062a32e4b5df5d66ac723209cd66ced"
+        },
+        "srao": {
+          "bytes": 97140,
+          "sha256": "f9d12e01058d92419e28d9a8fd3609c47ca8c8f529a20c6bba6da97b2ce49b50"
+        }
+      }
+    },
+    {
+      "id": "v_grass_ground",
+      "asset": "grass_ground",
+      "roughness": 0.94,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 373166,
+          "sha256": "43296cc76e1968e614d688c8dea0c6d90f45feb62f4352a0b7dcd361fce63f97"
+        },
+        "detail": {
+          "bytes": 668252,
+          "sha256": "5d3368e97403f80c5aa170dbb3cbca4d8e23cca70890272c2a4a5bcb172a8c99"
+        },
+        "srao": {
+          "bytes": 83476,
+          "sha256": "f115e193f11c0022d78a7659f7cd5ba4d30dec39fd1ea719cc2b4d8889a27370"
+        }
+      }
+    },
+    {
+      "id": "v_aerial_rocks_02",
+      "asset": "aerial_rocks_02",
+      "roughness": 0.81,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 494510,
+          "sha256": "1eac87619b4a217d2a025180e816c902ec24014ff99517ac9a7d8ade6d09d25a"
+        },
+        "detail": {
+          "bytes": 578666,
+          "sha256": "87ffb9eed05fc1e1089321885ad70746a87c9e6ce406bc26d2ea33e537f9f9bf"
+        },
+        "srao": {
+          "bytes": 66558,
+          "sha256": "8e7acd53d732b13d028c7601ad4acef74ec82a79426b4bfc5f22ffaa7f80350e"
+        }
+      }
+    },
+    {
+      "id": "v_brown_mud_rocks_01",
+      "asset": "brown_mud_rocks_01",
+      "roughness": 0.87,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 596028,
+          "sha256": "1562ffb8a9f44e6e72f39b9f30de306ae84c13ed14b055b78c932752508d2340"
+        },
+        "detail": {
+          "bytes": 685724,
+          "sha256": "7767eab5c606ab7981ee16f8ab12c6aeb841f854f1b002440db0df484ac5573d"
+        },
+        "srao": {
+          "bytes": 140236,
+          "sha256": "8c72a66da640aa1236901698851eb1ab9aa6c6dabc8e410ab6ecc7c2c67882f3"
+        }
+      }
+    },
+    {
+      "id": "v_forest_ground_04",
+      "asset": "forest_ground_04",
+      "roughness": 0.87,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 532350,
+          "sha256": "05affe5c0fd6e3003888122cef0cd29fb20f3a3e324b0b03048292f4b27e125c"
+        },
+        "detail": {
+          "bytes": 680974,
+          "sha256": "c6f471b47003ad4da058da8db776078dcb76331733df3df0baf4aceb90477a21"
+        },
+        "srao": {
+          "bytes": 82882,
+          "sha256": "61cb6703747c4eb4574eb2c60762b784c7ae635ae79e94bb30cd245b7b131628"
+        }
+      }
+    },
+    {
+      "id": "v_gravel_stones",
+      "asset": "gravel_stones",
+      "roughness": 0.87,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 346628,
+          "sha256": "54215d4e6ea894864e9fe20bf30963206b1fbb87a072338c4d31db4c7c5d8878"
+        },
+        "detail": {
+          "bytes": 763560,
+          "sha256": "a6421889054a6dc3758f190ef616db6cdb7ae5e956da20bdb09c7c6b1196470c"
+        },
+        "srao": {
+          "bytes": 149046,
+          "sha256": "494bd9e94d63ad21596c223d5ecd72ad435a1431ed76e56f7053394d99ac1468"
+        }
+      }
+    },
+    {
+      "id": "v_rocks_ground_02",
+      "asset": "rocks_ground_02",
+      "roughness": 0.87,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 583702,
+          "sha256": "d50be1a482abf801325bcecdf83e8824616e1270c51689be25305ccfd9f8ef9e"
+        },
+        "detail": {
+          "bytes": 721776,
+          "sha256": "06349e451e4cd9ea61aa55d0112632677b44b2ad9400755dbe73bb89c931eea8"
+        },
+        "srao": {
+          "bytes": 103200,
+          "sha256": "25b96272cead2a2b598777877f70b941044eef9c351e70ccd183b17d54038da2"
+        }
+      }
+    },
+    {
+      "id": "v_rocky_terrain_03",
+      "asset": "rocky_terrain_03",
+      "roughness": 0.96,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 413254,
+          "sha256": "a9384f2db38e479f9bef54b6ecb42c7296b023dfe6b7a028e9b4a4e123a403cb"
+        },
+        "detail": {
+          "bytes": 601584,
+          "sha256": "e11dd57c106ff8d11672898180646a4efb4ebe5a50b627c021145d62ffd99bee"
+        },
+        "srao": {
+          "bytes": 78854,
+          "sha256": "59ec75ed8c1967f80307f4a35b69fa68a00c7a63d603d9ce4077741aab78ba6f"
+        }
+      }
+    },
+    {
+      "id": "v_dark_rock_02",
+      "asset": "dark_rock_02",
+      "roughness": 0.8,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 156094,
+          "sha256": "30550f4766724e942288e3907cf7fa2cda0036c550f3175144fe6bd474def5b8"
+        },
+        "detail": {
+          "bytes": 478912,
+          "sha256": "ae2e908286f69f9d6b97f5991dc1f8be3d59865244084ae2f7de8ff3f50d3e7d"
+        },
+        "srao": {
+          "bytes": 43820,
+          "sha256": "be75539f5ea318a1c15e0fa026d93039f6ace1c27dbf266e27ab5610c5c795d1"
+        }
+      }
+    },
+    {
+      "id": "v_coast_sand_05",
+      "asset": "coast_sand_05",
+      "roughness": 0.96,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 397164,
+          "sha256": "a33b8a5305ca125595611aca35cfeef8950448e4c5d28034fcce3b220afa30bc"
+        },
+        "detail": {
+          "bytes": 673158,
+          "sha256": "bcbbdb061e683f6f787a2a518104bfaf6420e00c46f823d3fc4215be8d5d9999"
+        },
+        "srao": {
+          "bytes": 111800,
+          "sha256": "ce4d881b5c0d4241dafe3f164002e6ab70d17fed161fa2b6f0f503e4350048c6"
+        }
+      }
+    },
+    {
+      "id": "v_coast_sand_02",
+      "asset": "coast_sand_02",
+      "roughness": 0.96,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 418736,
+          "sha256": "36d282a0d55a567a2242f97427a3f64a9ce33b663355681707a7c48bb7e276c4"
+        },
+        "detail": {
+          "bytes": 532388,
+          "sha256": "ab24c2fcdadc9cd7eaac242d577d3f717a2f4440353359ab4d5b0633a9002a4e"
+        },
+        "srao": {
+          "bytes": 35556,
+          "sha256": "893ef98f02a03725c930d559b7da25cd39736f053039ee40d35ed09396271710"
+        }
+      }
+    },
+    {
+      "id": "v_trail_dirt",
+      "asset": "trail_dirt",
+      "roughness": 0.87,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 589218,
+          "sha256": "4ccc021b979332fe0b409e2ead467409002fcc7b72f52d451d69310258017e82"
+        },
+        "detail": {
+          "bytes": 698942,
+          "sha256": "ffaebc632b3d271a89f35e6818f6b05d80863c176e45c9071cf02e1fabe49142"
+        },
+        "srao": {
+          "bytes": 130450,
+          "sha256": "44833cdc646c33d700cf0e9ec94d9baf27c424fc6ae1e41a93355ddc042f9af1"
+        }
+      }
+    },
+    {
+      "id": "v_trail_grit",
+      "asset": "trail_grit",
+      "roughness": 0.87,
+      "hasRoughness": true,
+      "hasAO": true,
+      "hasHeight": true,
+      "files": {
+        "albedo": {
+          "bytes": 379344,
+          "sha256": "d9e405a68b7b22802b41818dc7ded2e59ba6fa86fa7e839d53aa04dcc4853c03"
+        },
+        "detail": {
+          "bytes": 726106,
+          "sha256": "d38519e31a047d391b36a5838c9775b9da1083704f6e1aa2642a5f68c0f3fb3b"
+        },
+        "srao": {
+          "bytes": 130442,
+          "sha256": "061b98dd162b66c3dd916a550a81c53218c421cb86cea894f36eff146f7500c5"
+        }
+      }
+    }
+  ]
+}

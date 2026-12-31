@@ -1,0 +1,328 @@
+{
+ "src/app/appParams.ts": {
+  "distLit": 1,
+  "species": 1
+ },
+ "src/app/groundArms.ts": {
+  "realOn": 1
+ },
+ "src/app/infoReport.ts": {
+  "species": 2
+ },
+ "src/app/params.ts": {
+  "species": 1
+ },
+ "src/app/renderSplit.ts": {
+  "species": 1
+ },
+ "src/app/strandApi.ts": {
+  "species": 4
+ },
+ "src/config/detailRings.ts": {
+  "distLit": 14
+ },
+ "src/config/flowerComposition.ts": {
+  "species": 8
+ },
+ "src/config/flowerLab.ts": {
+  "species": 3
+ },
+ "src/config/forbHeads.ts": {
+  "species": 12
+ },
+ "src/config/forbNearHead.ts": {
+  "distLit": 4,
+  "species": 8
+ },
+ "src/config/forbNearHeadDandelion.ts": {
+  "distLit": 2
+ },
+ "src/config/forbNearHeadPoppy.ts": {
+  "distLit": 2
+ },
+ "src/config/forbNearHeadYarrow.ts": {
+  "distLit": 2
+ },
+ "src/config/forbs.ts": {
+  "distLit": 3,
+  "species": 13
+ },
+ "src/config/grass/air.ts": {
+  "distLit": 2
+ },
+ "src/config/grass/coverArm.ts": {
+  "distLit": 2
+ },
+ "src/config/grass/kindGrass.ts": {
+  "ringsCopy": 1,
+  "distLit": 6
+ },
+ "src/config/grass/kindMoss.ts": {
+  "ringsCopy": 1,
+  "distLit": 5
+ },
+ "src/config/grass/kindNear.ts": {
+  "distLit": 3
+ },
+ "src/config/grass/kindTurf.ts": {
+  "distLit": 3
+ },
+ "src/config/grass/nearBoost.ts": {
+  "distLit": 2
+ },
+ "src/config/grass/plume.ts": {
+  "distLit": 1
+ },
+ "src/config/grass/understory.ts": {
+  "distLit": 1
+ },
+ "src/config/grass.ts": {
+  "distLit": 1
+ },
+ "src/config/habitat/assets.ts": {
+  "species": 8
+ },
+ "src/config/habitat/compositions/liveTrail.ts": {
+  "distLit": 2
+ },
+ "src/config/habitat/compositions/meadowSlope.ts": {
+  "distLit": 6,
+  "species": 3
+ },
+ "src/config/habitat/compositions/meadowSlopePoppy.ts": {
+  "species": 1
+ },
+ "src/config/habitat/compositions/meadowSlopeRocks.ts": {
+  "distLit": 1
+ },
+ "src/config/habitat/compositions/meadowSlopeTrail.ts": {
+  "distLit": 3
+ },
+ "src/config/habitat/flowerBridge.ts": {
+  "species": 4
+ },
+ "src/config/habitat/labPlots.ts": {
+  "distLit": 4
+ },
+ "src/config/player.ts": {
+  "distLit": 2
+ },
+ "src/config/rain.ts": {
+  "distLit": 4
+ },
+ "src/config/realism.ts": {
+  "distLit": 2,
+  "species": 2
+ },
+ "src/config/realismGrass.ts": {
+  "distLit": 1
+ },
+ "src/config/scatter.ts": {
+  "distLit": 2,
+  "species": 2
+ },
+ "src/config/scatterKindValues.ts": {
+  "ringsCopy": 16,
+  "distLit": 24,
+  "species": 2
+ },
+ "src/config/scatterKinds.ts": {
+  "species": 2
+ },
+ "src/config/splat.ts": {
+  "distLit": 9
+ },
+ "src/config/terrain.ts": {
+  "ringsCopy": 1,
+  "distLit": 4
+ },
+ "src/config/water.ts": {
+  "distLit": 6
+ },
+ "src/core/config.ts": {
+  "species": 4
+ },
+ "src/debug/devPalmPanel.ts": {
+  "species": 37
+ },
+ "src/debug/devScatterPanel.ts": {
+  "species": 1
+ },
+ "src/debug/kills.ts": {
+  "species": 1
+ },
+ "src/lab/main.ts": {
+  "species": 21
+ },
+ "src/lab/oakImpostor.ts": {
+  "species": 1
+ },
+ "src/render/grass/clumpCardSpec.ts": {
+  "distLit": 2
+ },
+ "src/render/grass/grassMaterial.ts": {
+  "crossFamily": 1
+ },
+ "src/render/light.ts": {
+  "realOn": 2
+ },
+ "src/render/rtHybrid/rtTrees.ts": {
+  "species": 2
+ },
+ "src/render/scatter/bushAssets.ts": {
+  "species": 2
+ },
+ "src/render/scatter/bushSystem.ts": {
+  "crossFamily": 1
+ },
+ "src/render/scatter/habitatRockIndex.ts": {
+  "distLit": 1
+ },
+ "src/render/scatter/palm.ts": {
+  "species": 2
+ },
+ "src/render/scatter/palmAssets.ts": {
+  "species": 2
+ },
+ "src/render/scatter/palmSystem.ts": {
+  "species": 14
+ },
+ "src/render/scatter/scatterMaterial.ts": {
+  "realOn": 1,
+  "crossFamily": 1
+ },
+ "src/render/scatter/scatterSystem.ts": {
+  "realOn": 1
+ },
+ "src/render/scatter/sotmOakSystem.ts": {
+  "species": 2
+ },
+ "src/render/scatter/treePresets.ts": {
+  "species": 19
+ },
+ "src/render/scatter/vegGroundRig.ts": {
+  "crossFamily": 1
+ },
+ "src/render/scatter/vegKindShadowCast.ts": {
+  "realOn": 1,
+  "species": 1
+ },
+ "src/render/scatter/vegStreamSystem.ts": {
+  "realOn": 1,
+  "distLit": 1
+ },
+ "src/render/shared/aerialAlbedo.ts": {
+  "realOn": 1
+ },
+ "src/render/shared/realDefines.ts": {
+  "realOn": 2
+ },
+ "src/render/shared/realShadowDefines.ts": {
+  "realOn": 1
+ },
+ "src/render/terrain/terrainMaterial.ts": {
+  "realOn": 1,
+  "crossFamily": 1
+ },
+ "src/render/veg/forbCells.ts": {
+  "species": 3
+ },
+ "src/render/veg/forbUniforms.ts": {
+  "species": 58,
+  "crossFamily": 1
+ },
+ "src/render/veg/litterAtlasBake.ts": {
+  "realOn": 1
+ },
+ "src/render/veg/nearHeadSystem.ts": {
+  "species": 29
+ },
+ "src/render/veg/pack/bakePack.ts": {
+  "species": 2
+ },
+ "src/render/veg/pack/buildOakPack.ts": {
+  "species": 2
+ },
+ "src/render/veg/pack/packView.ts": {
+  "species": 1
+ },
+ "src/render/veg/plumeCardBake.ts": {
+  "realOn": 1,
+  "crossFamily": 2
+ },
+ "src/render/veg/vegShadowCast.ts": {
+  "realOn": 1
+ },
+ "src/rtlab/diagD2Main.ts": {
+  "species": 1
+ },
+ "src/rtlab/r2MatchMain.ts": {
+  "species": 3
+ },
+ "src/rtlab/si/frameState.ts": {
+  "distLit": 1
+ },
+ "src/shaders/forb/daisy.glsl": {
+  "distLit": 1
+ },
+ "src/shaders/forb.frag.glsl": {
+  "species": 3
+ },
+ "src/shaders/grass/bladeColour.glsl": {
+  "distLit": 1
+ },
+ "src/shaders/grass/bladeFrame.glsl": {
+  "distLit": 1
+ },
+ "src/shaders/ground/groundGrassFloor.glsl": {
+  "distLit": 1
+ },
+ "src/shaders/ground/groundMoss.glsl": {
+  "distLit": 2
+ },
+ "src/shaders/ground/groundShell.glsl": {
+  "distLit": 1
+ },
+ "src/shaders/lib/glint.glsl": {
+  "distLit": 1
+ },
+ "src/shaders/lib/moss.glsl": {
+  "distLit": 1
+ },
+ "src/shaders/lib/sea.glsl": {
+  "distLit": 2
+ },
+ "src/shaders/lib/shore.glsl": {
+  "distLit": 1
+ },
+ "src/shaders/rain.vert.glsl": {
+  "distLit": 1
+ },
+ "src/shaders/water/seaTop.glsl": {
+  "distLit": 1
+ },
+ "src/workers/fieldPool.ts": {
+  "realOn": 1
+ },
+ "src/workers/vegJob.ts": {
+  "species": 3
+ },
+ "src/world/materials/realRows.ts": {
+  "realOn": 1
+ },
+ "src/world/materials/splat.ts": {
+  "realOn": 1
+ },
+ "src/world/scatter/flowerField.ts": {
+  "species": 4
+ },
+ "src/world/scatter/forbs.ts": {
+  "species": 13
+ },
+ "src/world/scatter/grassBlade.ts": {
+  "realOn": 2
+ },
+ "src/world/scatter/palms.ts": {
+  "species": 3
+ }
+}

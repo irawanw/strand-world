@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>STRAND</title>
+  <link rel="icon" href="data:," />
+  <script>
+    // The address the player typed, before any default is written (app/cleanUrl.ts puts
+    // it back once the world is ready).
+    window.__STRAND_TYPED_SEARCH = location.search;
+  </script>
+  <script>
+    // Real is the default experience. Put it in the URL itself before the bundle
+    // runs, so every module that reads the query sees the same mode. ?real=0 stays
+    // the old-game escape and every other parameter is preserved.
+    (function () {
+      try {
+        var u = new URL(location.href);
+        if (!u.searchParams.has('real')) {
+          u.searchParams.set('real', '1');
+          history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+        }
+      } catch (e) { /* a hostile URL must never stop boot */ }
+    })();
+  </script>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; background: #0b0e12; overflow: hidden; }
+    canvas { display: block; }
+    /* The loading screen must be styled at first paint, before the bundle runs
+       (app/loading.ts drives and removes it; the bar and number are drawn by its worker). */
+    #loader { position: fixed; inset: 0; z-index: 10; overflow: hidden; color: #fff;
+      background: linear-gradient(#5d7fa3, #c9b7ae 55%, #24351f);
+      font: 400 17px/1.3 system-ui, "Segoe UI", Roboto, sans-serif; transition: opacity 0.45s ease; }
+    #loader.out { opacity: 0; }
+    #loaderScene { position: absolute; inset: 0; background: url(./src/app/loadingScene.webp) center / cover;
+      animation: loaderDrift 60s ease-out both; }
+    #loaderShade { position: absolute; inset: 0;
+      background: linear-gradient(transparent 45%, rgba(6, 12, 8, 0.82)); }
+    #loaderTitle { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font-weight: 200;
+      font-size: clamp(44px, 9vw, 120px); line-height: 1; letter-spacing: 0.32em; text-indent: 0.32em;
+      text-shadow: 0 2px 30px rgba(10, 20, 40, 0.45); }
+    #loaderFoot { position: absolute; left: 50%; bottom: 9vh; width: min(760px, 86vw); height: 64px;
+      transform: translateX(-50%); }
+    #loaderText { position: absolute; left: 0; bottom: 20px; }
+    #loaderPct { position: absolute; right: 0; bottom: 14px; font-size: 34px; font-weight: 300; line-height: 1; }
+    #loaderBar { position: absolute; inset: 0; width: 100%; height: 100%; }
+    @keyframes loaderDrift { from { transform: scale(1.08); } to { transform: scale(1); } }
+    @media (prefers-reduced-motion: reduce) { #loaderScene { animation: none; } }
+  </style>
+</head>
+<body>
+  <!-- Static loading screen: paints before the bundle parses. app/loading.ts
+       drives and removes it; keep these ids in sync with that file. -->
+  <div id="loader">
+    <div id="loaderScene"></div>
+    <div id="loaderShade"></div>
+    <div id="loaderTitle">STRAND</div>
+    <div id="loaderFoot">
+      <div id="loaderText">Loading terrain</div>
+      <div id="loaderPct">0.00%</div>
+      <canvas id="loaderBar"></canvas>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

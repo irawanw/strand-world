@@ -1,0 +1,22 @@
+[
+  {
+    "name": "aer1",
+    "cam": "-2023.4,-4384.1,174.6,2.5600,-0.6625,8.40",
+    "note": "docs/realism/R2_FIX.md FIX.1, the user's aerial cam (11-12 03:12): real shows 1-2 px green dashes over a near-black sward and a hard-edged lighter disc under the camera. Height 174.6 m, pitch -38 deg."
+  },
+  {
+    "name": "aer2",
+    "cam": "-2023.4,-4384.1,60.0,2.5600,-0.6625,8.40",
+    "note": "FIX.1 gate cam: the same line of sight at 60 m, where uAir (smoothstep 6-30) is already 1."
+  },
+  {
+    "name": "aer3",
+    "cam": "-2023.4,-4384.1,120.0,2.5600,-0.6625,8.40",
+    "note": "FIX.1 gate cam: the same line of sight at 120 m."
+  },
+  {
+    "name": "aerD",
+    "cam": "-2023.4,-4384.1,120.0,2.56,-1.45,8.40",
+    "note": "FIX.1: straight down at 120 m - the worst case for a crossed card, which is edge-on to nothing here."
+  }
+]

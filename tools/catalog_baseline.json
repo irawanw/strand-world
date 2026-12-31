@@ -1,0 +1,14 @@
+{
+ "src/config/ezTreeKinds.test.ts": {
+  "kindName": 1
+ },
+ "src/render/scatter/heroAssets.ts": {
+  "kindName": 2
+ },
+ "src/render/scatter/heroSystem.ts": {
+  "kindName": 2
+ },
+ "src/render/scatter/palm.ts": {
+  "kindName": 2
+ }
+}

@@ -1,0 +1,10 @@
+The vendored code in this directory (ez-tree.es.js/.d.ts, presets/*.json) is MIT:
+see LICENSE (c) Daniel Greenheck, https://github.com/dgreenheck/ez-tree.
+
+The TEXTURES those presets name are NOT in this directory and are NOT MIT: the
+bark sets (BarkNNN_1K-JPG Color/NormalGL/Roughness) are CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/) works by ambientCG
+(https://ambientcg.com), shipped inside the ez-tree repo, and the four leaf
+sprites (ash/aspen/oak/pine) are MIT (c) Daniel Greenheck. `node
+tools/fetch_eztree.mjs` fetches them (pinned sha256) to public/eztree/; the full
+record is assets/LICENSES.md, section "ez-tree v2.0.0 textures (TE1)".

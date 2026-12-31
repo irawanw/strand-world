@@ -1,0 +1,12 @@
+[
+ {
+  "name": "f2",
+  "cam": "-1821.0,-4044.8,19.20,0.0,0.03,8.40",
+  "note": "planner 21:58 R1: eye 0.45 m, 2.2 m from the densest daisy clump in the plot (22 plants, tools/hab_heads.mjs --densest); the head line and the sward top land in the same band of pixels."
+ },
+ {
+  "name": "f3",
+  "cam": "-1821.0,-4044.0,20.6,0.0,-0.524,8.40",
+  "note": "planner 23:57 R1: standing eye 1.7 m, 30 deg down at the dense daisy drift 3 m ahead - the height a walker sees the flowers at"
+ }
+]

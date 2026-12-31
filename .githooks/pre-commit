@@ -1,0 +1,8 @@
+#!/bin/sh
+# pre-commit - runs the deterministic code-rule checks (docs/CODE_RULES.md, "Enforcement")
+# before every commit: GLSL compile, structure (sizes, WGSL, long lines, suppressions,
+# duplicates, history tags), architecture, catalog, and the tsc/eslint ratchet. ~25 s.
+# Every baseline may only shrink. `git commit --no-verify` skips this hook but not the
+# planner's guard, which re-runs the same checks with the approved tool versions.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+exec npm run --silent check:rules

@@ -1,0 +1,7 @@
+[
+ {
+  "name": "m3",
+  "cam": "-1819.5,-4037.3,17.91,1.963,0.20,8.40",
+  "note": "R2c (planner 01:53): solved FROM the rock by tools/hab_cam.mjs (same seed-7 world the bench boots): eye 6 m out from its FACE on the terrain, 1.7 m above that ground, heading solved so the stone is centred, pose rejected unless the eye is outside every footprint. Same boulder, 6 m off the FACE, eye on ground 16.21."
+ }
+]

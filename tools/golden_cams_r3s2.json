@@ -1,0 +1,7 @@
+[
+ {
+  "name": "s2",
+  "cam": "-1827.9,-4021.1,18.21,0.000,-0.11,8.40",
+  "note": "R2c (planner 01:53): solved from the rock at (-1827.9,-4024.7), face 1.59 m, ground 17.04; eye 2 m off the FACE on ground 16.51 + 1.7 m, heading 0 so the stone is centred, pitch -0.11 at its middle. The first R2c attempt at this row stood 22 m up the slope where the DEM and the drawn ground disagree by metres and the eye went under the sea; this pose is inside the band the k1 row already proved."
+ }
+]

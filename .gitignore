@@ -1,0 +1,78 @@
+node_modules/
+dist/
+shots/latest/
+shots/prev/
+
+# real-GPU screenshots the 3060 writes (tools/bench_remote.mjs --shots --shotPoses ...):
+# ~5 MB a pose, re-shootable, reviewed from the box or the gallery, never committed
+bench/shots/
+assets/raw/
+*.log
+.DS_Store
+tools/wip/
+
+# parked work-in-progress (patches + files off-order tasks must not ship with)
+/scratch/
+
+# derived ground texture pack (npm run assets -> tools/pack_materials.mjs);
+# each atlas is ~5 MB, over the 5 MB per-file commit cap, and ships inside dist/
+
+# derived rock mesh pack (npm run assets -> tools/fetch_models.mjs): decimated GLBs
+# + decals from Poly Haven CC0 scans, re-fetchable, ships inside dist/
+
+# ez-tree v2 bark/leaf pack (node tools/fetch_eztree.mjs -> public/eztree)
+public/packs/
+
+# dropped screenshots (bug reports from the user), not project content
+bug/
+
+# pinned upstream sources to port from (see THIRD_PARTY_NOTICES.md)
+/vendor/*
+!/vendor/ez-tree/
+
+# deploy copy of the baked elevation window: tools/bake_dem.mjs writes both, the
+# source of truth is assets/dem/ (which the tests read) and it ships inside dist/
+
+# reference video/downloads for the planner, never shipped
+ref/
+bench/trace/*_trace[0-9].json
+
+# golden-image gate renders (tools/golden.mjs): large PNGs, regenerated from a commit
+bench/golden/
+bench/review/
+shots/golden/
+
+gpu_watch.log
+dist-lab/
+dist-treelab/
+dist-rtlab/
+dist-r2/
+dist-r2int/
+dist-r2demo/
+dist-r2match/
+dist-bakel0/
+dist-diagd2/
+
+# R1a_ref.png embeds a local-only reference photo (docs/R1_GRASS.md): never commit, never deploy.
+bench/review/R1a_ref.png
+bench/review/P1a_ref.png
+bench/review/P1e_ref.png
+
+# comparison sheets that contain user reference photos - local only
+bench/*_vs_ref*.png
+
+# R2 hero atlases (copies of gitignored pack atlases, >5MB)
+
+# P0 generated SI asset pack + bundled exporter (recreate with tools/oak_to_mtree.ts)
+assets/species/
+dist-si-tools/
+
+dist-sitrace/
+
+dist-sipage/
+
+dist-bakepage/
+
+# raw plates must never be staged from the repo root
+/*.png
+shots/fast/

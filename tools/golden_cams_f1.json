@@ -1,0 +1,10 @@
+[
+ {
+  "name": "f1",
+  "cam": "-1900,-4020,39.7,2.878,-0.10,8.40",
+  "note": "meadow under five broadleaf, dandelions and daisies in the near sward, sun from the side (planner picked proposal A, 11-10 08:46; published /review/rl0/f1a.jpg)",
+  "shadeBox": "260,480,120,80",
+  "litBox": "700,480,120,80",
+  "boxNote": "CP1.12, chosen ONCE on the CP1.11b-look f1 plate (bench/golden/cp112_basef1) and never moved: shadeBox is grass inside the big shrub's cast shadow (p50 28.8, p98 94 - little sun leak through the blades), litBox is sunlit grass in the SAME y band so it is the same distance and the same view angle. Gate: shade p50 / lit p50 0.35-0.55, and shade B/G >= lit B/G + 0.05."
+ }
+]

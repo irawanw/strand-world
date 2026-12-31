@@ -1,0 +1,16 @@
+{
+  "grass.vert.glsl": "src/render/grass/grassDefines.json",
+  "water.vert.glsl": "src/render/water/waterDefines.json",
+  "water.frag.glsl": "src/render/water/waterDefines.json",
+  "forb.vert.glsl": "src/render/veg/forbDefines.json",
+  "forb.frag.glsl": "src/render/veg/forbDefines.json",
+  "forbHead.vert.glsl": "src/render/veg/forbDefines.json",
+  "forbCaps.vert.glsl": "src/render/veg/forbDefines.json",
+  "forbHeadDandelion.vert.glsl": "src/render/veg/forbDefines.json",
+  "forbHeadYarrow.vert.glsl": "src/render/veg/forbDefines.json",
+  "forbHeadPoppy.vert.glsl": "src/render/veg/forbDefines.json",
+  "scatter.vert.glsl": "src/render/scatter/scatterDefines.json",
+  "tree.vert.glsl": "tools/treeDefines.json",
+  "impostorLight.glsl": "tools/impostorDefines.json",
+  "shoreSwash.glsl": "tools/shoreSwashDefines.json"
+}

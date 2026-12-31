@@ -1,0 +1,34 @@
+[
+ {
+  "name": "m1",
+  "cam": "-1821.12,-4035.05,17.26,2.1321,-0.15,8.40"
+ },
+ {
+  "name": "m2",
+  "cam": "-1815.0,-4028.0,19.75,2.15,-0.30,8.40"
+ },
+ {
+  "name": "m3",
+  "cam": "-1843.85,-4040.05,26.66,1.571,-0.108,8.40",
+  "note": "planner 21:30: an INLAND rock group, no sea and no palms. This plot is a headland - ground near 0 off BOTH the west and the east edge - so the heading was searched, not guessed: over every rock pair 0.5-5 m apart and 36 headings, sample the frame at +/-0.7 rad and 25/50/90/140 m and keep only headings where the ground never drops within 10 m of the eye height, so the water is hidden by the land itself. This pair is 4.96 m apart, the camera 6 m out at the same ground height, pitched down 0.108."
+ },
+ {
+  "name": "top",
+  "cam": "-1821.0,-4037.0,126.68,0.000,-1.571,8.40"
+ },
+ {
+  "name": "f1",
+  "cam": "-1817.6,-4029.8,13.81,2.356,-0.137,8.40",
+  "note": "planner 21:58 R1: 2.55 m along the contour into a daisy drift (150 daisies, 19 dandelions, 7 yarrow in the 14 m square), eye 0.5 m so the sward top and the flower heads are judged in the same band of pixels."
+ },
+ {
+  "name": "f2",
+  "cam": "-1821.0,-4044.8,19.20,0.0,0.03,8.40",
+  "note": "planner 21:58 R1: eye 0.45 m, 2.2 m from the densest daisy clump in the plot (22 plants, tools/hab_heads.mjs --densest); the head line and the sward top land in the same band of pixels."
+ },
+ {
+  "name": "f3",
+  "cam": "-1821.0,-4044.0,20.6,0.0,-0.524,8.40",
+  "note": "planner 23:57 R1: standing eye 1.7 m, 30 deg down at the dense daisy drift 3 m ahead - the height a walker sees the flowers at"
+ }
+]

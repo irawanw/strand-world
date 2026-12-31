@@ -1,0 +1,52 @@
+{
+ "src/render/veg/pack/bakePack.ts": {
+  "tsc": 1
+ },
+ "src/rtlab/si/fadeState.ts": {
+  "tsc": 1,
+  "es:@typescript-eslint/no-unused-vars": 1
+ },
+ "src/rtlab/si/frameEncode.ts": {
+  "tsc": 3
+ },
+ "src/rtlab/si/frameStep.ts": {
+  "tsc": 2
+ },
+ "src/rtlab/si/liveHud.ts": {
+  "tsc": 6
+ },
+ "src/rtlab/si/runRuntime.ts": {
+  "tsc": 1
+ },
+ "src/rtlab/si/sceneLoad.ts": {
+  "tsc": 1
+ },
+ "src/rtlab/si/sunShadow.ts": {
+  "tsc": 1
+ },
+ "src/rtlab/si/woodLod.ts": {
+  "tsc": 2
+ },
+ "src/rtlab/si/cwbvh.ts": {
+  "es:prefer-const": 1
+ },
+ "src/rtlab/si/gpuBuffers.ts": {
+  "es:@typescript-eslint/naming-convention": 1
+ },
+ "src/rtlab/si/leafRank.ts": {
+  "es:@typescript-eslint/no-unused-vars": 1
+ },
+ "src/rtlab/si/liveRunner.ts": {
+  "es:@typescript-eslint/no-unused-vars": 1
+ },
+ "src/rtlab/si/platePlan.ts": {
+  "es:@typescript-eslint/no-unused-vars": 2,
+  "es:no-useless-assignment": 1
+ },
+ "src/rtlab/si/rasterSetup.ts": {
+  "es:@typescript-eslint/no-unused-vars": 1
+ },
+ "src/rtlab/si/siMain.ts": {
+  "es:@typescript-eslint/no-unused-vars": 69
+ }
+}

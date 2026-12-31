@@ -1,0 +1,7 @@
+[
+ {
+  "name": "aer2b",
+  "cam": "-2023.4,-4384.1,224.3,2.5600,-0.6625,8.40",
+  "note": "FIX.1b: the brief's aer2 (y 60) is 104 m INSIDE the hill - ground under (-2023.4,-4384.1) is 164.3 m (tools/aer_clearance.mjs). This is the same x,z,yaw,pitch,hour lifted to 60 m of GROUND CLEARANCE (uAir 1.000)."
+ }
+]

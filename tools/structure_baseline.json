@@ -1,0 +1,458 @@
+{
+ "src/app/App.ts": {
+  "longLines": 2
+ },
+ "src/app/systems.ts": {
+  "historyTags": 1
+ },
+ "src/catalog/props/slots.ts": {
+  "longLines": 1
+ },
+ "src/config/habitatLab.ts": {
+  "longLines": 1
+ },
+ "src/config/oakLab.ts": {
+  "historyTags": 1
+ },
+ "src/config/oakSC.ts": {
+  "longLines": 1
+ },
+ "src/config/realism.ts": {
+  "longLines": 1
+ },
+ "src/config/trees/heroRow.ts": {
+  "longLines": 2
+ },
+ "src/config/trees/species/conifer.ts": {
+  "longLines": 1
+ },
+ "src/core/config.test.ts": {
+  "longLines": 1
+ },
+ "src/debug/uniformDump.ts": {
+  "longLines": 1
+ },
+ "src/lab/oakImpostor.ts": {
+  "longestFn": 102,
+  "longFns": 1
+ },
+ "src/lab/tree/labApi.ts": {
+  "longLines": 1
+ },
+ "src/lab/tree/lodChunks.ts": {
+  "historyTags": 2,
+  "longLines": 1
+ },
+ "src/lab/tree/main.ts": {
+  "fileLines": 405,
+  "historyTags": 1,
+  "longLines": 19,
+  "suppress": 1
+ },
+ "src/lab/tree/scLines.ts": {
+  "longLines": 3,
+  "dupBlocks": 1
+ },
+ "src/lab/tree/sotmLeaves.ts": {
+  "historyTags": 7,
+  "longLines": 2
+ },
+ "src/render/grass/grassSystem.ts": {
+  "longLines": 1
+ },
+ "src/render/grass/nearGrassSystem.ts": {
+  "longLines": 1
+ },
+ "src/render/linkCensus.ts": {
+  "longLines": 1
+ },
+ "src/render/scatter/cellStream.ts": {
+  "longLines": 1
+ },
+ "src/render/scatter/heroSystem.ts": {
+  "longLines": 1
+ },
+ "src/render/scatter/sotmOakSystem.ts": {
+  "longestFn": 155,
+  "longFns": 1,
+  "historyTags": 2,
+  "longLines": 4
+ },
+ "src/render/scatter/vegStreamSystem.ts": {
+  "longLines": 1
+ },
+ "src/render/veg/forbDump.ts": {
+  "longLines": 1
+ },
+ "src/render/veg/oakLeaf.ts": {
+  "historyTags": 1,
+  "longLines": 2
+ },
+ "src/render/veg/pack/bakePack.ts": {
+  "longLines": 3
+ },
+ "src/render/veg/pack/buildGrassPack.ts": {
+  "longLines": 1
+ },
+ "src/render/veg/pack/buildOakPack.ts": {
+  "longLines": 2
+ },
+ "src/render/veg/scBarkAtlas.ts": {
+  "longLines": 1
+ },
+ "src/render/veg/scBarkAtlasTextures.ts": {
+  "longLines": 1
+ },
+ "src/render/veg/scBarkPattern.ts": {
+  "longLines": 3
+ },
+ "src/render/veg/scRadii.ts": {
+  "longLines": 1
+ },
+ "src/render/veg/scRing.ts": {
+  "longLines": 1
+ },
+ "src/render/veg/scTubes.ts": {
+  "longLines": 7
+ },
+ "src/render/veg/scTwigOrder.ts": {
+  "longLines": 1
+ },
+ "src/render/veg/scaffold.ts": {
+  "longLines": 6
+ },
+ "src/render/veg/tree/bend.test.ts": {
+  "longLines": 2
+ },
+ "src/render/veg/tree/bend.ts": {
+  "longLines": 3
+ },
+ "src/render/veg/tree/chains.test.ts": {
+  "longLines": 1
+ },
+ "src/render/veg/tree/leaves.ts": {
+  "longLines": 1
+ },
+ "src/rtlab/gpu.ts": {
+  "longLines": 1
+ },
+ "src/rtlab/r1cMain.ts": {
+  "longLines": 3
+ },
+ "src/rtlab/r2DemoMain.ts": {
+  "fileLines": 516,
+  "longestFn": 118,
+  "longFns": 1,
+  "longLines": 8
+ },
+ "src/rtlab/r2IntMain.ts": {
+  "longLines": 2
+ },
+ "src/rtlab/shaders/impostorMarch.wgsl": {
+  "longestFn": 114,
+  "longFns": 1,
+  "dupBlocks": 10
+ },
+ "src/rtlab/shaders/marchDemo.wgsl": {
+  "longestFn": 179,
+  "longFns": 1,
+  "dupBlocks": 24
+ },
+ "src/rtlab/shaders/si/forestRaster.wgsl": {
+  "historyTags": 1
+ },
+ "src/rtlab/shaders/si/heroRaster.wgsl": {
+  "longLines": 1,
+  "dupBlocks": 10
+ },
+ "src/rtlab/shaders/si/impostor.wgsl": {
+  "historyTags": 8
+ },
+ "src/rtlab/shaders/si/siMain.wgsl": {
+  "fileLines": 554,
+  "longestFn": 208,
+  "longFns": 1,
+  "historyTags": 2,
+  "longLines": 2,
+  "dupBlocks": 27
+ },
+ "src/rtlab/si/accel.ts": {
+  "longestFn": 230,
+  "longFns": 1,
+  "historyTags": 1,
+  "longLines": 2
+ },
+ "src/rtlab/si/atlas.ts": {
+  "longLines": 1
+ },
+ "src/rtlab/si/bakeMain.ts": {
+  "longestFn": 137,
+  "longFns": 1,
+  "longLines": 1
+ },
+ "src/rtlab/si/buildCache.ts": {
+  "historyTags": 1,
+  "longLines": 1
+ },
+ "src/rtlab/si/fadeState.ts": {
+  "longLines": 3
+ },
+ "src/rtlab/si/heroRaster.ts": {
+  "longLines": 1,
+  "dupBlocks": 9
+ },
+ "src/rtlab/si/liveHud.ts": {
+  "longLines": 5
+ },
+ "src/rtlab/si/liveRunner.ts": {
+  "longLines": 1
+ },
+ "src/rtlab/si/siMain.ts": {
+  "longLines": 4
+ },
+ "src/rtlab/si/traceTestMain.ts": {
+  "longestFn": 118,
+  "longFns": 1,
+  "longLines": 4
+ },
+ "src/rtlab/si/woodLod.ts": {
+  "longestFn": 102,
+  "longFns": 1
+ },
+ "src/shaders/lib/trail.glsl": {
+  "longLines": 1
+ },
+ "src/shaders/tree.frag.glsl": {
+  "historyTags": 2
+ },
+ "src/shaders/tree.vert.glsl": {
+  "historyTags": 1
+ },
+ "src/world/habitat/composition.ts": {
+  "longLines": 1
+ },
+ "src/world/height/height.ts": {
+  "longLines": 1
+ },
+ "src/world/materials/splat.test.ts": {
+  "suppress": 1
+ },
+ "src/world/scatter/grass.test.ts": {
+  "longLines": 1
+ },
+ "tools/bake_dem.mjs": {
+  "longLines": 1
+ },
+ "tools/bench_remote.mjs": {
+  "longLines": 4
+ },
+ "tools/edge_metric.mjs": {
+  "longLines": 1
+ },
+ "tools/fetch_assets.mjs": {
+  "longLines": 27
+ },
+ "tools/fetch_eztree.mjs": {
+  "longLines": 1
+ },
+ "tools/glsl_check.mjs": {
+  "longLines": 1
+ },
+ "tools/hab_bushspot.mjs": {
+  "longLines": 2
+ },
+ "tools/hab_cam.mjs": {
+  "longLines": 2
+ },
+ "tools/hab_foot.mjs": {
+  "longLines": 1
+ },
+ "tools/hab_heads.mjs": {
+  "longLines": 1
+ },
+ "tools/hab_rocks.mjs": {
+  "longLines": 1
+ },
+ "tools/lab_spot.mjs": {
+  "longLines": 1
+ },
+ "tools/lib/demBake.mjs": {
+  "longLines": 1
+ },
+ "tools/oakScaffoldGates.mjs": {
+  "longLines": 8
+ },
+ "tools/oakTwigGates.mjs": {
+  "longLines": 5
+ },
+ "tools/oak_bark_preview.mjs": {
+  "longLines": 4
+ },
+ "tools/oak_bole_top.mjs": {
+  "longLines": 6
+ },
+ "tools/oak_hole_probe.mjs": {
+  "longLines": 3
+ },
+ "tools/oak_mesh_holes.mjs": {
+  "longLines": 4
+ },
+ "tools/oak_sc_probe.mjs": {
+  "longLines": 13
+ },
+ "tools/oak_to_mtree.ts": {
+  "longLines": 1
+ },
+ "tools/oak_uv_stretch.mjs": {
+  "longLines": 3
+ },
+ "tools/pl_profile_remote.mjs": {
+  "longLines": 2
+ },
+ "tools/probe_band.mjs": {
+  "longLines": 2
+ },
+ "tools/ref_grid.mjs": {
+  "longLines": 2
+ },
+ "tools/seam_gate.mjs": {
+  "longLines": 3
+ },
+ "tools/trace_summarize.mjs": {
+  "longLines": 3
+ },
+ "tools/trail_path.mjs": {
+  "longLines": 1
+ },
+ "tools/usage.mjs": {
+  "longLines": 3
+ },
+ "bench/remote/cost_probe.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/forb_count.mjs": {
+  "suppress": 1
+ },
+ "bench/remote/head_probe.mjs": {
+  "suppress": 1
+ },
+ "bench/remote/impprobe.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/lab_probe.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/lib/shotCapture.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/lod_probe.mjs": {
+  "longLines": 1,
+  "suppress": 1
+ },
+ "bench/remote/mat_probe.mjs": {
+  "suppress": 1
+ },
+ "bench/remote/oakcost.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/plant_dump.mjs": {
+  "suppress": 1
+ },
+ "bench/remote/poccost.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/q_probe.mjs": {
+  "longLines": 5
+ },
+ "bench/remote/r5diag.mjs": {
+  "longLines": 2
+ },
+ "bench/remote/rb_gate.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/rshot_batch.mjs": {
+  "longLines": 2
+ },
+ "bench/remote/rtlab_batch.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/rtlab_bvh4.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/rtlab_gate.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/rtlab_r1c.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/rtlab_run.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/rtlab_sah.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/rtlab_two.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/seam_gate.mjs": {
+  "longLines": 16
+ },
+ "bench/remote/treelab_live.mjs": {
+  "longLines": 12
+ },
+ "bench/remote/treelab_shots.mjs": {
+  "longLines": 1
+ },
+ "bench/remote/walk_fps.mjs": {
+  "longLines": 3,
+  "suppress": 1
+ },
+ "src/render/shared/buildData.ts": {
+  "dupBlocks": 1
+ },
+ "src/rtlab/bvh.ts": {
+  "dupBlocks": 2
+ },
+ "src/rtlab/bvhSah.ts": {
+  "dupBlocks": 2
+ },
+ "src/rtlab/shaders/atlasFix.wgsl": {
+  "dupBlocks": 4
+ },
+ "src/rtlab/shaders/computeHit.wgsl": {
+  "dupBlocks": 1
+ },
+ "src/rtlab/shaders/si/bake.wgsl": {
+  "dupBlocks": 15
+ },
+ "src/rtlab/shaders/si/camera.wgsl": {
+  "dupBlocks": 1
+ },
+ "src/rtlab/shaders/si/mip.wgsl": {
+  "dupBlocks": 9
+ },
+ "src/rtlab/shaders/si/mipTex.wgsl": {
+  "dupBlocks": 9
+ },
+ "src/rtlab/shaders/si/taa.wgsl": {
+  "dupBlocks": 16
+ },
+ "src/rtlab/shaders/sunDepth.wgsl": {
+  "dupBlocks": 8
+ },
+ "src/rtlab/shaders/taaDemo.wgsl": {
+  "dupBlocks": 16
+ },
+ "src/rtlab/shaders/trace.wgsl": {
+  "dupBlocks": 22
+ },
+ "src/rtlab/shaders/trace4.wgsl": {
+  "dupBlocks": 14
+ },
+ "src/rtlab/shaders/traceTwo.wgsl": {
+  "dupBlocks": 25
+ },
+ "src/rtlab/shaders/visMarch.wgsl": {
+  "dupBlocks": 22
+ }
+}

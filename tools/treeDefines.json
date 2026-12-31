@@ -1,0 +1,72 @@
+{
+  "tree0": {
+    "TREE3D": "",
+    "HERO": "",
+    "WIND_POSE": ""
+  },
+  "tree1": {
+    "TREE3D": "",
+    "HERO": "",
+    "LEAF_INSTANCED": "",
+    "LOD_VOLUME": "",
+    "WIND_POSE": ""
+  },
+  "tree0_opaque": {
+    "TREE3D": "",
+    "HERO": "",
+    "WIND_POSE": "",
+    "OPAQUE_LEAF": ""
+  },
+  "tree1_opaque": {
+    "TREE3D": "",
+    "HERO": "",
+    "LEAF_INSTANCED": "",
+    "LOD_VOLUME": "",
+    "WIND_POSE": "",
+    "OPAQUE_LEAF": ""
+  },
+  "tree0_stand_opaque": {
+    "TREE3D": "",
+    "HERO": "",
+    "WIND_POSE": "",
+    "OPAQUE_LEAF": "",
+    "STAND_BAG": ""
+  },
+  "tree0_stand_dissolve": {
+    "TREE3D": "",
+    "HERO": "",
+    "WIND_POSE": "",
+    "STAND_BAG": ""
+  },
+  "tree1_stand_opaque": {
+    "TREE3D": "",
+    "HERO": "",
+    "LEAF_INSTANCED": "",
+    "LOD_VOLUME": "",
+    "WIND_POSE": "",
+    "OPAQUE_LEAF": "",
+    "STAND_BAG": ""
+  },
+  "tree1_stand_dissolve": {
+    "TREE3D": "",
+    "HERO": "",
+    "LEAF_INSTANCED": "",
+    "LOD_VOLUME": "",
+    "WIND_POSE": "",
+    "STAND_BAG": ""
+  },
+  "tree0_stand_far_dissolve": {
+    "TREE3D": "",
+    "HERO": "",
+    "WIND_POSE": "",
+    "STAND_BAG": ""
+  },
+  "tree1_stand_far_dissolve": {
+    "TREE3D": "",
+    "HERO": "",
+    "LEAF_INSTANCED": "",
+    "LOD_VOLUME": "",
+    "WIND_POSE": "",
+    "STAND_BAG": ""
+  }
+}
