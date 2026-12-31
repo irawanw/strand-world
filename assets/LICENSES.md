@@ -109,18 +109,14 @@ Licence: CC0 1.0 Universal. `rock_moss_set_01`, `rock_moss_set_02`, `boulder_01`
 `stone_01` from [Poly Haven models](https://polyhaven.com/models), processed by
 `tools/fetch_models.mjs` into `public/models/rocks/`.
 
-## Height data (`dem/leven.bin`, `dem/isafjordur.bin`) - Terrain Tiles
+## Height data (`dem/leven.bin`, `dem/isafjordur.bin`) - Mapterhorn
 
-Baked by `tools/bake_dem.mjs` from the Mapzen / AWS Open Data
-[Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). Required credits
-([list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)):
+Baked by `tools/bake_dem.mjs` from [Mapterhorn](https://mapterhorn.com) terrain tiles
+([sources](https://mapterhorn.com/attribution/)):
 
-- Mapzen
-- Europe terrain data produced using Copernicus data and information funded by the European
-  Union - EU-DEM layers
-- ArcticDEM terrain data DEM(s) were created from DigitalGlobe, Inc., imagery and funded under
-  National Science Foundation awards 1043681, 1559691, and 1542736
-- United Kingdom terrain data (c) Environment Agency copyright and/or database right 2015. All
-  rights reserved
-- Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration
-- GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey
+- Copernicus DEM GLO-30: (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018,
+  provided under COPERNICUS by the European Union and ESA; all rights reserved
+- LiDAR for Scotland Phase 1 DTM: Scottish Government, Open Government Licence (Loch Leven)
+- IslandsDEM 1.0: Natural Science Institute of Iceland, CC BY 4.0 (Isafjordur)
+
+We resampled the tiles to a 1024 x 1024 grid, set the sea level and cut the valley gullies deeper.
