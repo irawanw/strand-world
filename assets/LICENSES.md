@@ -127,3 +127,18 @@ Native Woodland Survey of Scotland, Scottish Forestry, Open Government Licence v
 (https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Reproduced by Permission of
 Ordnance Survey on behalf of HMSO. © Crown copyright and database right. All rights reserved.
 Changed: wood type and canopy cover drawn on a 1024 x 1024 grid by `tools/bake_wood_map.mjs`.
+
+## Rock skin (assets/rocks/)
+
+- stone.webp: "Mossy Rock", Poly Haven, CC0 (https://polyhaven.com/a/mossy_rock)
+- moss.webp: "Moss002", ambientCG, CC0 (https://ambientcg.com/a/Moss002)
+
+Changed: brightness and surface direction packed into one image each by `tools/bake_rock_skin.py`.
+The Poly Haven rock `boulder_01` (CC0) gets a new texture layout from `tools/bake_rock_atlas.sh`.
+
+## Ground tiles (assets/ground/)
+
+- g_earth: "Brown Mud Rocks 01", g_stones: "Rocks Ground 02", with stones from the rock models above, Poly Haven, CC0
+- g_moss: "Moss002", ambientCG, CC0 (https://ambientcg.com/a/Moss002)
+
+Changed: scanned rocks laid into the earth scans and baked from above by `tools/bake_ground_stones.py`.

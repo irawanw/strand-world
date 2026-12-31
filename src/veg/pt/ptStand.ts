@@ -59,6 +59,7 @@ import { mergeVariantLods } from './ptVariantDraw';
 import { hasIndirectFirstInstance, variantLayers } from './ptStandVariants';
 import { arrayVariantsOf, assignLayers, fieldLayers, growFieldTrees, logPlanted, speciesMaterials } from './ptFieldTrees';
 import { joinStands, lightSpecies } from './ptStandJoin';
+import { fillCanopy } from '../../render/scatter/rockSkin';
 import { woodMapBytes } from '../../world/dem/woodMapUrl';
 import type { FieldMountOpts } from '../../render/scatter/fieldForestSetup';
 import type { LoadedPack } from '../../render/veg/pack/packLoader';
@@ -434,6 +435,7 @@ export async function plantPtStand(o: PlantPtStandOpts): Promise<PlantedPtStand 
     lightSpecies(matsOf, tt);
   };
   logPlanted(sites, builtAll, layerOf);
+  fillCanopy(sites.records, extent[0], extent[1], extent[2] - extent[0]); // moss on rocks under trees
   const height = createHeightField(o.seed, o.demBytes ? decodeDem(o.demBytes) : null);
   // FLY CP7 B2: the far-tree terrain irradiance ratio reads a 1024^2 world-space
   // normal field baked in the oakSites worker from the same height field/DEM.

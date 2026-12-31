@@ -40,11 +40,6 @@ import {
 } from './scatterKindValues';
 
 export interface ScatterTuning extends ScatterSwitches {
-  /** Top-facing moss: albedo mixes toward the grass layer's colour on faces
-   * whose world normal is above `mossUpLo`..`mossUpHi`. */
-  mossAmount: number;
-  mossUpLo: number;
-  mossUpHi: number;
   /** Rock albedo toward its own Rec.709 luma. Every CC0 scan set we
    * measured is brown (warmth 0.28-0.58), so bare rock read as orange
    * sandstone; this is what takes the hue out. 0.85 leaves the grain and the
@@ -183,12 +178,6 @@ export const SCATTER_V1: ScatterTuning = {
   rebuildDistM: 2,
   rebuildTurnDeg: 10,
   revealS: 0.35,
-  /* 0.6 with a wider band (was 0.65 on 0.55-0.85): the band is what made moss
-   * look weak - a top face on a tilted rock rarely reaches n.y 0.85, so most
-   * faces sat under the ramp. Widening it beats raising the amount. */
-  mossAmount: 0.6,
-  mossUpLo: 0.4,
-  mossUpHi: 0.7,
   /* The scan's own hue, not a flat grey. An early pass pushed this to 0.85/0.8
    * to kill the "brown gravel" look, and review called the result near-BLACK:
    * at 0.85 a brown scan (0.35, 0.25, 0.15) becomes a neutral 0.27 grey, x 0.8

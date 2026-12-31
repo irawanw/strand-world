@@ -29,6 +29,7 @@
 import * as THREE from 'three';
 import { MATERIAL_COUNT, MATERIAL_PACK_V1, MATERIALS_V1 } from '../../config/materials';
 import { MATERIAL_SLICE_IDS } from '../../config/materialVariants';
+import { GROUND_TILE_IDS, groundTileUrl } from './groundTiles';
 import { ColourStats } from '../../world/materials/colourStats';
 
 export interface PackFile {
@@ -186,13 +187,22 @@ export async function loadMaterialArrays(
   const n = manifest.layers.length;
   const big = size * size * 4;
   const small = srSize * srSize * 4;
-  const albedoBuf = new Uint8Array(big * n);
-  const detailBuf = new Uint8Array(big * n);
-  const sraoBuf = new Uint8Array(small * n);
+  // the baked ground tiles follow the pack's layers (their roughness layer stays unused)
+  const all = n + GROUND_TILE_IDS.length;
+  const albedoBuf = new Uint8Array(big * all);
+  const detailBuf = new Uint8Array(big * all);
+  const sraoBuf = new Uint8Array(small * all);
   // All layers in flight: the network is the slow part (24 tiles), and decoding
   // per tile keeps the peak at one tile per array instead of the whole pack.
-  await Promise.all(
-    manifest.layers.map(async (layer, i) => {
+  const tiles = GROUND_TILE_IDS.map(async (id, j) => {
+    const at = (map: 'albedo' | 'detail') => decodeRgba(new URL(groundTileUrl(id, map), document.baseURI), size, size);
+    const [a, d] = await Promise.all([at('albedo'), at('detail')]);
+    albedoBuf.set(a, (n + j) * big);
+    detailBuf.set(d, (n + j) * big);
+  });
+  await Promise.all([
+    ...tiles,
+    ...manifest.layers.map(async (layer, i) => {
       const at = (dir: string, edge: number) =>
         decodeRgba(new URL(`${dir}/${layer.id}.webp`, root), edge, edge);
       const [a, d, s] = await Promise.all([
@@ -204,7 +214,7 @@ export async function loadMaterialArrays(
       detailBuf.set(d, i * big);
       sraoBuf.set(s, i * small);
     })
-  );
+  ]);
   const albedo = makeArray(albedoBuf, size, anisotropy);
   const detail = makeArray(detailBuf, size, anisotropy);
   const srao = makeArray(sraoBuf, srSize, anisotropy);

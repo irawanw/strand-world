@@ -47,9 +47,6 @@ function rocksFolder(scatter: PanelFolder): void {
   scatter.add(SCATTER_V1.rock, 'clusterGain', 0, 3, 0.05).name('group gain');
   scatter.add(SCATTER_V1.rock, 'cellBudgetMs', 0.5, 16, 0.5).name('cell ms/frame');
   scatter.add(SCATTER_V1.rock, 'cellsPerFrame', 1, 64, 1).name('cells/frame floor');
-  scatter.add(SCATTER_V1, 'mossAmount', 0, 1, 0.01).name('moss');
-  scatter.add(SCATTER_V1, 'mossUpLo', 0, 1, 0.01).name('moss up lo');
-  scatter.add(SCATTER_V1, 'mossUpHi', 0, 1, 0.01).name('moss up hi');
   scatter.add(SCATTER_V1, 'greyMix', 0, 1, 0.01).name('rock grey mix');
   scatter.add(SCATTER_V1, 'greyGain', 0.3, 1.2, 0.01).name('rock grey gain');
   scatter.add(SCATTER_V1, 'testPatchM', 10, 200, 5).name('test patch m');

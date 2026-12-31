@@ -27,6 +27,49 @@ fn gsHex(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd: 
 	uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32) -> GsTex {
 	return gsHexIf(ta, sa, td, sd, uv, gx, gy, layer, true);
 }
+/** Barycentric weights and cells of the hex grid (not sharpened). */
+struct GsCells { w: vec3<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32> };
+fn gsCells(uv: vec2<f32>) -> GsCells {
+	let q = uv * 1.35;
+	let st = vec2(q.x - 0.57735027 * q.y, 1.15470054 * q.y);
+	let b = floor(st);
+	let f = st - b;
+	let t = 1.0 - f.x - f.y;
+	let up = t > 0.0;
+	var r: GsCells;
+	r.w = select(vec3(-t, 1.0 - f.y, 1.0 - f.x), vec3(t, f.y, f.x), up);
+	r.a = gsHash(select(b + vec2(1.0, 1.0), b, up));
+	r.b = gsHash(select(b + vec2(1.0, 0.0), b + vec2(0.0, 1.0), up));
+	r.c = gsHash(select(b + vec2(0.0, 1.0), b + vec2(1.0, 0.0), up));
+	return r;
+}
+/** Where cells meet the higher stone wins, so no stone is cut in half or half transparent. */
+fn gsStoneW(w: vec3<f32>, h: vec3<f32>) -> vec3<f32> {
+	let v = w + h * 0.7 * smoothstep(vec3(0.15), vec3(0.4), w);
+	let r = max(v - (max(v.x, max(v.y, v.z)) - 0.06), vec3(0.0)) * step(vec3(0.15), w);
+	return r / (r.x + r.y + r.z);
+}
+/** A baked stone tile (tools/bake_ground_stones.py) without a visible repeat. */
+fn gsStones(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd: sampler,
+	uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32) -> GsTex {
+	let g = gsCells(uv);
+	var x = vec3(0.0);
+	var y = vec3(0.0);
+	var z = vec3(0.0);
+	if (g.w.x > 0.15) { x = textureSampleGrad(td, sd, uv + g.a, layer, gx, gy).rgb; }
+	if (g.w.y > 0.15) { y = textureSampleGrad(td, sd, uv + g.b, layer, gx, gy).rgb; }
+	if (g.w.z > 0.15) { z = textureSampleGrad(td, sd, uv + g.c, layer, gx, gy).rgb; }
+	let w = gsStoneW(g.w, vec3(x.z, y.z, z.z));
+	var a = vec3(0.0);
+	if (w.x > 0.0) { a += w.x * textureSampleGrad(ta, sa, uv + g.a, layer, gx, gy).rgb; }
+	if (w.y > 0.0) { a += w.y * textureSampleGrad(ta, sa, uv + g.b, layer, gx, gy).rgb; }
+	if (w.z > 0.0) { a += w.z * textureSampleGrad(ta, sa, uv + g.c, layer, gx, gy).rgb; }
+	let d = x * w.x + y * w.y + z * w.z;
+	var r: GsTex;
+	r.a = pow(a, vec3(2.2));
+	r.d = vec3(d.x * 2.0 - 1.0, 1.0 - d.y * 2.0, d.z);
+	return r;
+}
 /** gsHex without the colour reads where the caller does not need them (a stays 0). */
 fn gsHexIf(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd: sampler,
 	uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32, colour: bool) -> GsTex {
@@ -89,14 +132,14 @@ fn gsSoil(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd:
 	var r: GsSoil;
 	let t = GS_SOIL_TILE;
 	let near = 1.0 - smoothstep(60.0, 220.0, viewZ);
-	let e = gsHex(ta, sa, td, sd, p * t.x, gx * t.x, gy * t.x, GS_EARTH);
+	let e = gsStones(ta, sa, td, sd, p * t.x, gx * t.x, gy * t.x, GS_EARTH);
 	var col = e.a * GS_EARTH_T;
 	var d = e.d;
 	// the lie of the ground, 26 m a repeat: every border below follows its lumps, near and
 	// far, so no two kinds of ground meet in a smooth curve
-	let w = t.y * 0.18;
-	let lie = gsHex(ta, sa, td, sd, p * w, gx * w, gy * w, GS_STONY);
-	let lump = clamp((lie.d.z - 0.38) / 0.18, -1.5, 1.8) + (d.z - 0.47) * 3.0 * near;
+	let w = GS_LIE_TILE;
+	let lie = gsHex(ta, sa, td, sd, p * w, gx * w, gy * w, GS_LIE);
+	let lump = clamp((lie.d.z - 0.38) / 0.18, -1.5, 1.8) + (d.z - 0.14) * 4.6 * near;
 	let soil = smoothstep(GS_SOIL_EDGE.x, GS_SOIL_EDGE.y, field + lump * 0.085);
 	let nStone = gsNoise(p / 13.0 + 4.2) * 0.6 + gsNoise(p / 41.0 + 8.8) * 0.4;
 	let nSand = gsNoise(p / 110.0 + 21.0) * 0.45 + gsNoise(p / 17.0 + 2.6) * 0.55;
@@ -104,12 +147,12 @@ fn gsSoil(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd:
 	if (wSand > 0.0) {
 		let c = gsHex(ta, sa, td, sd, p * t.z, gx * t.z, gy * t.z, GS_SAND);
 		col = mix(col, c.a * GS_SAND_T, wSand);
-		d = mix(d, vec3(c.d.xy, 0.4 + (c.d.z - 0.62)), wSand);
+		d = mix(d, vec3(c.d.xy, 0.14 + (c.d.z - 0.62) * 0.5), wSand);
 	}
 	let sStone = nStone + lump * 0.09;
 	if (sStone > 0.44) {
-		let c = gsHex(ta, sa, td, sd, p * t.y, gx * t.y, gy * t.y, GS_STONY);
-		let b = smoothstep(0.46, 0.58, sStone + (c.d.z - 0.36) * 0.5 * near);
+		let c = gsStones(ta, sa, td, sd, p * t.y, gx * t.y, gy * t.y, GS_STONY);
+		let b = smoothstep(0.46, 0.58, sStone + (c.d.z - d.z - 0.1) * 0.6 * near);
 		col = mix(col, c.a * mix(GS_STONY_T, GS_STONY_T * 0.62, wSand), b);
 		d = mix(d, c.d, b);
 	}
@@ -121,17 +164,17 @@ fn gsSoil(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd:
 		col = mix(col, vec3(gsLum(col)) * vec3(1.35, 1.12, 0.9), wCrack * 0.6) * (1.0 - 0.72 * gap * wCrack);
 		d = vec3(d.xy + c.d.xy * wCrack * 0.8, d.z - gap * wCrack * 0.3);
 	}
-	// moss and litter: the whole fringe under the turf's edge, and damp open ground
-	let fringe = 1.0 - smoothstep(0.35, 0.8, soil);
-	let sMoss = moist * 0.9 + fringe * 0.55 + (gsNoise(p / 7.0 + 17.0) - 0.5) * 0.4 - lump * 0.10;
-	if (sMoss > 0.42) {
+	// moss grows where water stays: it rises from the lowest ground between the stones, the damper the higher,
+	// and leaves every stone's top bare (user 12-31: "same concept as rock")
+	// (never from `soil`: its border follows the cracks of a scan metres wide, straight green stripes)
+	let patchy = gsNoise(p / 2.9 + 17.0) * 0.6 + gsNoise(p / 0.8 + 5.0) * 0.4 - 0.5;
+	let damp = smoothstep(GS_WET.x, GS_WET.y, moist) * GS_MOSS_RULE.y + patchy * GS_MOSS_RULE.z;
+	let rise = clamp(damp, 0.0, 1.0) * GS_MOSS_RULE.x - mix(0.15, d.z, near);
+	if (rise > -0.05) {
 		let c = gsHex(ta, sa, td, sd, p * t.w, gx * t.w, gy * t.w, GS_MOSS);
-		let b = smoothstep(0.44, 0.64, sMoss + (c.d.z - 0.6) * 0.3 * near);
-		// the scan's own hue is orange: keep a third of it, then colour litter or moss
-		let grain = mix(vec3(gsLum(c.a)), c.a, 0.35);
-		let green = mix(GS_LITTER_T, GS_MOSS_T, smoothstep(0.2, 0.42, moist));
-		col = mix(col, grain * green, b);
-		d = mix(d, c.d, b);
+		let b = smoothstep(-0.012, 0.03, rise + (c.d.z - 0.5) * 0.07 * near);
+		col = mix(col, mix(GS_MOSS_LO, GS_MOSS_HI, c.a.x) * (0.45 + 1.1 * c.d.z), b);
+		d = mix(d, vec3(c.d.xy, d.z), b);
 	}
 	// the big scan carries the light and dark of the ground where the small ones have
 	// blurred to one tone, from about 15 m on

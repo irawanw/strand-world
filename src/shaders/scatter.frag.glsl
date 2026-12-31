@@ -10,9 +10,7 @@
  *   uNormalMap sampler2D  tangent-space OpenGL normal (green up), x2-1
  *   uArm       sampler2D  Poly Haven ARM: R = AO, G = roughness, B = metallic
  *                         (metal is unused: nothing in this world is metal)
- *   uMoss      vec3       linear moss colour (the grass layer's mean, written by
- *                         scatterSystem from U.uMatAvgCol)
- *   uMossAmt   float      0..1 how far a top face may go toward it
+ *   uStone.. uMossK       the close-up stone and moss scans (lib/rockSkin.glsl)
  * plus the shared key/sky/fog/cloud/rain bundle declared by the lib chunks.
  * Outputs: linear HDR, fogged, then tone-mapped and encoded by the renderer's
  *   chunks exactly like the terrain, so a rock at 300 m matches the ridge behind
@@ -29,8 +27,9 @@
  *     canvas and a bloom disc in the HDR target (CP1.11c - the far white ring).
  *     The frame is therefore checked and the geometric normal used when it fails;
  *     never remove that check without a NaN test at the far cam.
- *   - moss keys on the WORLD normal's upness, so it collects on top faces
- *     however the scan was oriented in the set.
+ *   - moss is a place, not a time: tree cover, the skyline, the side away from the
+ *     noon sun and the scan's own crevices (lib/rockSkin.glsl), never the moving
+ *     shadow, or it would crawl over the stone during the day.
  *   - rock albedo is pushed halfway to its own luma before anything else, so a
  *     warm scan cannot read as desert sandstone in a basalt country (PV-a2).
  *   - the far dissolve is a screen-door discard on a 4x4 ordered dither: hard
@@ -42,14 +41,13 @@
  *   artifact. Keep the discard before the lighting so a dissolved pixel
  *   costs nothing. */
 #include "lib/vegFrag.glsl"
+varying vec3 vRockP; // scatter.vert.glsl: metres in the stone's own frame
+#include "lib/rockSkin.glsl"
 #include "lib/horizon.glsl" // CP1.9s: the sky-visibility map, for the ambient only
 
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormalMap;
 uniform sampler2D uArm;
-uniform vec3 uMoss;
-uniform float uMossAmt;
-uniform vec2 uMossUp; // moss ramp on the world normal's y: lo, hi
 uniform vec2 uGrey; // albedo -> own luma: x = mix 0..1, y = brightness gain
 
 /** The scanned normal in world space, from the screen-space derivative frame -
@@ -113,12 +111,31 @@ void main() {
   // Tangent-space normal into world, from the derivative frame (see header).
   vec3 nGeo = normalize(vNormal);
   vec3 nMap = texture2D(uNormalMap, vUv).xyz * 2.0 - 1.0;
+  nMap.y = -nMap.y; // the maps are green-up, B below runs down the image (three's GLTFLoader flips it too)
   vec3 n = stoneNormal(nGeo, vWorld, vUv, nMap);
 
-  // Moss on the faces the sky sees (TERRAIN_GUIDE 16 item 6): the ground's own
-  // grass colour, so a boulder in a hollow reads as part of the hollow.
-  float upness = smoothstep(uMossUp.x, uMossUp.y, nGeo.y);
-  albedo = mix(albedo, uMoss, upness * uMossAmt);
+  // the close-up scans: grain and relief of the stone, then moss where it is shaded
+  vec3 w = rockWeights(nGeo);
+  vec3 fine = rockStone(vRockP * uStoneK.x, w);
+  vec3 wide = rockStone(vRockP * uStoneK.y + 0.37, w);
+  float grain = fine.x * wide.x * 4.0;
+  albedo *= mix(1.0, grain, uStoneK.z);
+  n = rockBend(n, w, (fine.yz * 2.0 - 1.0), (wide.yz * 2.0 - 1.0), uStoneK.w);
+  float skyOpen = horizonAmbient(vWorld.xz);
+  float moss = rockMossCover(vWorld.xz, nGeo, skyOpen);
+  if (moss > 0.0) {
+    vec3 m = rockMoss(vRockP * uMossK.x, w);
+    // arm.b ranks the stone's surface by how much rain water runs and stays there: moss takes the
+    // wettest share of it, in tufts; far away, where the map blurs to grey, the same share as a tint
+    float edge = arm.b - (1.0 - moss);
+    float k = smoothstep(-0.03, 0.05, edge + (m.x - 0.5) * 0.16);
+    albedo *= 1.0 - 0.35 * smoothstep(-0.22, 0.0, edge); // the damp rim of a run
+    k = mix(k, moss, smoothstep(14.0, 60.0, vViewZ));
+    albedo = mix(albedo, mix(uMossLo, uMossHi, m.x), k);
+    n = normalize(mix(n, rockBend(nGeo, w, m.yz * 2.0 - 1.0, vec2(0.0), uMossK.y), k));
+    rough = mix(rough, 1.0, k);
+    ao = mix(ao, 0.55 + 0.6 * min(m.x, 0.75), k);
+  }
   albedo = wetAlbedo(albedo, n.y);
 
   // The same three terms the terrain computes at this exact world point. The shadow term
@@ -132,7 +149,7 @@ void main() {
   // CP1.9s: a stone at a slope foot sees less sky than one on the crest, and the
   // hemisphere is most of a stone's light at these hours. Ambient only (see terrainLight).
   vec3 lit = hemiLambertAO(
-    n, albedo, uKeyDir, keyAO, uSkyColor, uGroundColor, ao * horizonAmbient(vWorld.xz)) +
+    n, albedo, uKeyDir, keyAO, uSkyColor, uGroundColor, ao * skyOpen) +
              sunSpec(n, viewDir, uKeyDir, keyAO, rough, uWet);
 
   // Aerial perspective: the one shared expression (lib/atmosFog.glsl), so a

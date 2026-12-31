@@ -31,7 +31,7 @@ import type { ModelSize } from '../../world/scatter/scatter';
 import { habitatRockSink } from '../../config/habitat/labLayerScore';
 import { createRockScatter } from '../../world/scatter/flora';
 import { loadRockAssets, type RockAssets } from './rockAssets';
-import { createScatterMaterials, updateMossColour, type ScatterMaterialSet } from './scatterMaterial';
+import { createScatterMaterials, type ScatterMaterialSet } from './scatterMaterial';
 import { createScatterMaterialsTsl, type ScatterTslSet } from './scatterMaterialTsl';
 import type { FrameBudget } from '../../core/frameBudget';
 import type { System } from '../../app/systems';
@@ -107,10 +107,7 @@ function rockSpec(
       // builds it from `drawM * planner.scale`), which keeps the CPU reach and the
       // shader edge one number.
       u.uFade.value.set(fadeLo, fadeHi);
-      u.uMossAmt.value = SCATTER_V1.mossAmount;
-      u.uMossUp.value.set(SCATTER_V1.mossUpLo, SCATTER_V1.mossUpHi);
       u.uGrey.value.set(SCATTER_V1.greyMix, SCATTER_V1.greyGain);
-      updateMossColour(u);
       /* the habitat lab's rock skirt follows the camera (docs/G13_HABITAT.md 4
        * H4b); this hook is exactly "the camera moved enough to stream new cells",
        * and the call is one test with the lab closed. */

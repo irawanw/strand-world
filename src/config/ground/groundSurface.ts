@@ -7,11 +7,11 @@
 export const GROUND_SURFACE_V1 = {
   /** scans: layered blocks with grass in the cracks; dirt with stones */
   slabScan: 'v_rocky_terrain_03',
-  debrisScan: 'v_rocks_ground_02',
+  debrisScan: 'g_stones',
   /** metres one repeat of a scan covers: blocks up close, benches from afar, stones */
   slabM: 12,
   benchM: 74,
-  debrisM: 5,
+  debrisM: 2,
   /** the close scan hands over to the bench scan between these view depths */
   nearM: [90, 280],
   /** metres of one repeat of the crag field (which part of a face is rock at all) */
@@ -89,22 +89,39 @@ export const MEADOW_FAR_V1 = {
   dry: [1.5, 1.28, 1.15]
 } as const;
 
+/** Depth of the small stones on open soil (shaders/ground/groundParallax.wgsl), near the eye only.
+ * fadeM: full depth, none (metres from the eye); height: the tile heights (1 = 8 cm) that count as pit and top. */
+export const GROUND_PARALLAX_V1 = {
+  fadeM: [5, 11],
+  depthM: 0.066,
+  height: [0, 0.7],
+  steps: 11,
+  smoothMips: 1.5,
+  shade: 0.72
+} as const;
+
 /** What the soil is made of (shaders/ground/groundSurfaceLib.wgsl gsSoil). */
 export const SOIL_LOOK_V1 = {
-  /** gravelly earth, earth with stones, black volcanic sand, moss */
-  earthScan: 'v_brown_mud_rocks_01',
-  stonyScan: 'v_rocks_ground_02',
+  /** gravelly earth, earth with stones (both baked with real stones at true size: tools/bake_ground_stones.py),
+   * black volcanic sand, moss; the lie of the ground = a big scan read very large */
+  earthScan: 'g_earth',
+  stonyScan: 'g_stones',
   sandScan: 'v_gravel_stones',
-  mossScan: 'forest_floor',
-  earthM: 2.4,
-  stonyM: 4.6,
+  mossScan: 'g_moss',
+  lieScan: 'v_rocks_ground_02',
+  earthM: 1.3,
+  stonyM: 2,
+  lieM: 25.6,
   sandM: 2,
-  mossM: 1.7,
+  mossM: 0.7,
   earthTint: [1.0, 0.99, 0.95],
   stonyTint: [0.86, 0.85, 0.83],
   sandTint: [1.1, 1.05, 1.02],
-  mossTint: [0.3, 0.46, 0.17],
-  litterTint: [0.4, 0.4, 0.29],
+  /** moss fills the damp low ground between the stones: how high it climbs in tile height (1 = 8 cm) when
+   * soaked, what wet ground alone gives of that, swing of the patches; it never covers a stone's top */
+  mossRise: 0.27,
+  mossWet: 0.42,
+  mossPatch: 1.1,
   bump: 1.1,
   /** cracked dry earth: the block scan's gaps, metres of one repeat */
   crackM: 3.4

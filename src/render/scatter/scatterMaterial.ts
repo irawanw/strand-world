@@ -8,13 +8,8 @@
  * Outputs: `materials` keyed by set id, and `u` - the live shared bag the scatter
  * system writes each frame (uCamXZ / uFade / uMoss*). The same `{value}` objects
  * sit in all six materials, so one write per frame updates all of them.
- * Invariants: uniform names must match shaders/scatter.*.glsl exactly; the moss
- * colour is the grass layer's MEAN albedo (U.uMatAvgCol), which is what the
- * ground shows where moss should be, so the two can never disagree about green.
- * The ground's per-layer GUI tint (uMatTint) is deliberately NOT read here - it
- * lives in the terrain material's own bag, and reaching into it would make the
- * ground's GUI silently repaint boulders; the equivalent knob here is
- * SCATTER_V1.mossAmount.
+ * Invariants: uniform names must match shaders/scatter.*.glsl exactly; the close-up
+ * stone and moss (rockSkin.ts) are shared by every set.
  * How to change safely: a new shared knob goes in `shared` below (built once);
  * anything per-set goes in the literal inside the loop. */
 import * as THREE from 'three';
@@ -23,7 +18,7 @@ import { U } from '../shared/uniforms';
 import type { SharedUniforms } from '../shared/uniformTypes';
 import { uHorizon, uHorizonA, uHorizonB, uSkyAo } from '../shadow/horizonBake';
 import { SCATTER_V1 } from '../../config/scatter';
-import { MAT_LAYER } from '../../config/materials';
+import { rockSkinUniforms, type RockSkinUniforms } from './rockSkin';
 import type { RockAssets } from './rockAssets';
 import vertSrc from '../../shaders/scatter.vert.glsl?raw';
 import fragSrc from '../../shaders/scatter.frag.glsl?raw';
@@ -48,7 +43,7 @@ const REAL_DEFS = {
 };
 
 /** The uniforms every rock material shares (one object, six materials). */
-export interface ScatterShared {
+export interface ScatterShared extends RockSkinUniforms {
   /** CP1.9s: the sky-visibility map pair and its strength (lib/horizon.glsl
    * horizonSkyVis), the singletons render/shadow/horizonBake.ts owns. scatter.frag
    * scales the stone's hemisphere ambient by it, never the key. */
@@ -62,10 +57,6 @@ export interface ScatterShared {
   /** Far dissolve: x = distance where it starts, y = ramp width, metres. */
   uFade: { value: THREE.Vector2 };
   uCuts: { value: THREE.Vector4 };
-  /** The grass layer's mean albedo, and how far a top face may go toward it. */
-  uMoss: { value: THREE.Color };
-  uMossAmt: { value: number };
-  uMossUp: { value: THREE.Vector2 };
   /** Rock albedo toward its own luma: x = mix, y = gain (PV-a2, no sandstone). */
   uGrey: { value: THREE.Vector2 };
 }
@@ -97,9 +88,7 @@ export function createScatterMaterials(assets: RockAssets): ScatterMaterialSet {
       )
     },
     uCuts: { value: CUTS_UNIFORM },
-    uMoss: { value: new THREE.Color(0.1, 0.2, 0.06) },
-    uMossAmt: { value: SCATTER_V1.mossAmount },
-    uMossUp: { value: new THREE.Vector2(SCATTER_V1.mossUpLo, SCATTER_V1.mossUpHi) },
+    ...rockSkinUniforms(),
     uGrey: { value: new THREE.Vector2(SCATTER_V1.greyMix, SCATTER_V1.greyGain) }
   };
   const materials = new Map<string, THREE.ShaderMaterial>();
@@ -131,11 +120,4 @@ export function createScatterMaterials(assets: RockAssets): ScatterMaterialSet {
       for (const m of materials.values()) m.dispose();
     }
   };
-}
-
-/** Copy this frame's grass mean into the moss slot: the material pack can arrive
- * after the scatter (both load async), and the GUI may swap it at runtime. */
-export function updateMossColour(u: ScatterShared): void {
-  const grass = U.uMatAvgCol.value[MAT_LAYER.grass_ground];
-  if (grass) u.uMoss.value.setRGB(grass.x, grass.y, grass.z);
 }

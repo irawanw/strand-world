@@ -11,9 +11,9 @@
       "tris1": 400,
       "heightM": 1.473,
       "radiusM": 2.022,
-      "albedo": "rock_moss_set_01_diff_1k.jpg",
-      "normal": "rock_moss_set_01_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_01_arm_1k.jpg"
+      "albedo": "rock_moss_set_01_diff_2k.jpg",
+      "normal": "rock_moss_set_01_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_01_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_01_rock02",
@@ -22,9 +22,9 @@
       "tris1": 400,
       "heightM": 1.262,
       "radiusM": 2.104,
-      "albedo": "rock_moss_set_01_diff_1k.jpg",
-      "normal": "rock_moss_set_01_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_01_arm_1k.jpg"
+      "albedo": "rock_moss_set_01_diff_2k.jpg",
+      "normal": "rock_moss_set_01_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_01_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_01_rock03",
@@ -33,9 +33,9 @@
       "tris1": 400,
       "heightM": 1.1,
       "radiusM": 1.481,
-      "albedo": "rock_moss_set_01_diff_1k.jpg",
-      "normal": "rock_moss_set_01_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_01_arm_1k.jpg"
+      "albedo": "rock_moss_set_01_diff_2k.jpg",
+      "normal": "rock_moss_set_01_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_01_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_01_rock04",
@@ -44,9 +44,9 @@
       "tris1": 400,
       "heightM": 1.768,
       "radiusM": 1.448,
-      "albedo": "rock_moss_set_01_diff_1k.jpg",
-      "normal": "rock_moss_set_01_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_01_arm_1k.jpg"
+      "albedo": "rock_moss_set_01_diff_2k.jpg",
+      "normal": "rock_moss_set_01_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_01_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_01_rock05",
@@ -55,9 +55,9 @@
       "tris1": 400,
       "heightM": 1.205,
       "radiusM": 1.753,
-      "albedo": "rock_moss_set_01_diff_1k.jpg",
-      "normal": "rock_moss_set_01_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_01_arm_1k.jpg"
+      "albedo": "rock_moss_set_01_diff_2k.jpg",
+      "normal": "rock_moss_set_01_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_01_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_01_rock06",
@@ -66,9 +66,9 @@
       "tris1": 400,
       "heightM": 1.262,
       "radiusM": 1.741,
-      "albedo": "rock_moss_set_01_diff_1k.jpg",
-      "normal": "rock_moss_set_01_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_01_arm_1k.jpg"
+      "albedo": "rock_moss_set_01_diff_2k.jpg",
+      "normal": "rock_moss_set_01_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_01_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_02_rock08",
@@ -77,9 +77,9 @@
       "tris1": 400,
       "heightM": 0.529,
       "radiusM": 0.778,
-      "albedo": "rock_moss_set_02_diff_1k.jpg",
-      "normal": "rock_moss_set_02_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_02_arm_1k.jpg"
+      "albedo": "rock_moss_set_02_diff_2k.jpg",
+      "normal": "rock_moss_set_02_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_02_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_02_rock09",
@@ -88,9 +88,9 @@
       "tris1": 400,
       "heightM": 0.61,
       "radiusM": 0.959,
-      "albedo": "rock_moss_set_02_diff_1k.jpg",
-      "normal": "rock_moss_set_02_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_02_arm_1k.jpg"
+      "albedo": "rock_moss_set_02_diff_2k.jpg",
+      "normal": "rock_moss_set_02_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_02_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_02_rock12",
@@ -99,9 +99,9 @@
       "tris1": 400,
       "heightM": 0.736,
       "radiusM": 1.07,
-      "albedo": "rock_moss_set_02_diff_1k.jpg",
-      "normal": "rock_moss_set_02_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_02_arm_1k.jpg"
+      "albedo": "rock_moss_set_02_diff_2k.jpg",
+      "normal": "rock_moss_set_02_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_02_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_02_rock13",
@@ -110,9 +110,9 @@
       "tris1": 400,
       "heightM": 1.256,
       "radiusM": 1.191,
-      "albedo": "rock_moss_set_02_diff_1k.jpg",
-      "normal": "rock_moss_set_02_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_02_arm_1k.jpg"
+      "albedo": "rock_moss_set_02_diff_2k.jpg",
+      "normal": "rock_moss_set_02_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_02_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_02_rock10",
@@ -121,9 +121,9 @@
       "tris1": 400,
       "heightM": 0.768,
       "radiusM": 1.347,
-      "albedo": "rock_moss_set_02_diff_1k.jpg",
-      "normal": "rock_moss_set_02_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_02_arm_1k.jpg"
+      "albedo": "rock_moss_set_02_diff_2k.jpg",
+      "normal": "rock_moss_set_02_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_02_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_02_rock11",
@@ -132,9 +132,9 @@
       "tris1": 400,
       "heightM": 1.311,
       "radiusM": 1.24,
-      "albedo": "rock_moss_set_02_diff_1k.jpg",
-      "normal": "rock_moss_set_02_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_02_arm_1k.jpg"
+      "albedo": "rock_moss_set_02_diff_2k.jpg",
+      "normal": "rock_moss_set_02_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_02_arm_moist.jpg"
     },
     {
       "name": "rock_moss_set_02_rock07",
@@ -143,20 +143,20 @@
       "tris1": 400,
       "heightM": 0.745,
       "radiusM": 1.042,
-      "albedo": "rock_moss_set_02_diff_1k.jpg",
-      "normal": "rock_moss_set_02_nor_gl_1k.jpg",
-      "arm": "rock_moss_set_02_arm_1k.jpg"
+      "albedo": "rock_moss_set_02_diff_2k.jpg",
+      "normal": "rock_moss_set_02_nor_gl_2k.jpg",
+      "arm": "rock_moss_set_02_arm_moist.jpg"
     },
     {
       "name": "boulder_01",
       "asset": "boulder_01",
       "tris0": 2500,
-      "tris1": 514,
+      "tris1": 400,
       "heightM": 1.004,
       "radiusM": 1.115,
-      "albedo": "boulder_01_diff_1k.jpg",
-      "normal": "boulder_01_nor_gl_1k.jpg",
-      "arm": "boulder_01_arm_1k.jpg"
+      "albedo": "boulder_01_diff.webp",
+      "normal": "boulder_01_nor_gl.webp",
+      "arm": "boulder_01_arm_moist.jpg"
     },
     {
       "name": "rock_07",
@@ -167,7 +167,7 @@
       "radiusM": 0.181,
       "albedo": "rock_07_diff_1k.jpg",
       "normal": "rock_07_nor_gl_1k.jpg",
-      "arm": "rock_07_arm_1k.jpg"
+      "arm": "rock_07_arm_moist.jpg"
     }
   ]
 }

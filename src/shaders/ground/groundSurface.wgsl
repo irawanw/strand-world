@@ -1,12 +1,16 @@
 fn groundSurface(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd: sampler,
 	world: vec3<f32>, n: vec3<f32>, slopeDeg: f32, moist: f32, drain: f32, curv: f32,
-	soil: f32, viewZ: f32) -> mat4x4<f32> {
+	soil: f32, viewZ: f32, eyePos: vec3<f32>, sun: vec3<f32>) -> mat4x4<f32> {
 	var res = mat4x4<f32>(vec4(0.0), vec4(n, 0.9), vec4(0.0), vec4(0.0));
 	let dx = dpdx(world);
 	let dy = dpdy(world);
+	let toEye = eyePos - world;
+	let dist = length(toEye);
+	let eye = toEye / dist;
 	if (soil > GS_SOIL_EDGE.x - 0.15) {
-		let o = gsSoil(ta, sa, td, sd, world.xz, dx.xz, dy.xz, soil, moist, viewZ);
-		res[0] = vec4(o.col, o.k);
+		let pl = gsParallax(td, sd, world.xz, dx.xz, dy.xz, eye, sun, dist, n, false);
+		let o = gsSoil(ta, sa, td, sd, world.xz + pl.xy, dx.xz, dy.xz, soil, moist, viewZ);
+		res[0] = vec4(o.col * pl.z, o.k);
 		res[1] = vec4(normalize(n + vec3(o.n.x, 0.0, o.n.y)), 0.92);
 	}
 	if (slopeDeg < 13.0) { return res; }
@@ -22,22 +26,30 @@ fn groundSurface(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f3
 	let solid = (slopeDeg - GS_SOLID_DEG) * 0.07 + crag * 0.75 + f.h2 * 0.35 + (mid - 0.5) * 1.9 + curv * 0.4 - drain * 0.6;
 	// loose stones show only where the ground is bare and not solid rock: elsewhere no read
 	var loose = vec4(1.0, 0.0, 0.0, 0.0);
-	if (solid < 0.35 && bare > -0.35) {
-		loose = slopeDebris(ta, sa, td, sd, world.xz, dx.xz, dy.xz, viewZ);
+	var stoneLit = 1.0;
+	if (solid < 0.35 && bare > -0.9) {
+		let pl = gsParallax(td, sd, world.xz, dx.xz, dy.xz, eye, sun, dist, n, true);
+		stoneLit = pl.z;
+		loose = slopeDebris(ta, sa, td, sd, world.xz + pl.xy, dx.xz, dy.xz, viewZ);
 	}
-	let isBare = smoothstep(-0.14, 0.14, bare + f.h1 * 0.10 + loose.y * 0.05);
+	let close = 1.0 - smoothstep(12.0, 40.0, viewZ);
+	// the bare ground ends in single stones, fewer and fewer into the turf: a sharp end left blurred green blobs
+	let strays = smoothstep(0.0, 0.35, loose.y * 0.55 + bare * 2.2 + 0.25) * close;
+	let isBare = max(smoothstep(-0.14, 0.14, bare + f.h1 * 0.10 + loose.y * 0.05), strays);
 	// past the slope soil can lie on, what is not rock is ledge turf
 	let k = max(isBare, smoothstep(25.0, 33.0, slopeDeg + f.h2 * 2.0));
 	if (k <= 0.0) { return res; }
 	let kRock = smoothstep(-0.10, 0.10, solid + (f.h1 - loose.y) * 0.08);
 	let ledge = (1.0 - f.rk2) * 0.45 + (1.0 - f.rk1) * 0.35 + (0.35 - bare) * 0.55 + (mid - 0.5) * 0.5 - f.h2 * 0.15
 		+ f.n2.y * 1.1 + f.n1.y * 0.5; // turf lies on top of the layers
-	let kGrass = max(1.0 - isBare, smoothstep(0.42, 0.62, ledge) * (1.0 - smoothstep(50.0, 62.0, slopeDeg)));
+	// turf on a stony bank comes up between the stones, it does not lie over them
+	let poke = smoothstep(-0.35, 0.25, loose.y) * close * isBare;
+	let kGrass = max(1.0 - isBare, smoothstep(0.42, 0.62, ledge) * (1.0 - smoothstep(50.0, 62.0, slopeDeg)) * (1.0 - poke));
 	let grain = slopeGrain(ta, sa, td, sd, f, world.xz, dx.xz, dy.xz, kGrass > 0.5, viewZ);
 
 	let tone = mix(GS_ROCK_GREY, GS_ROCK_TAN, smoothstep(0.35, 0.7, gsNoise(world.xz / 230.0 + 5.0)));
 	let rock = tone * mix(1.0, f.l1, 0.6) * mix(1.0, f.l2, 0.7) * clamp(1.0 + crag * 0.16, 0.6, 1.4) * mix(1.0, grain.x, 0.85);
-	let stones = mix(GS_DEBRIS_COL, tone, 0.35) * loose.x * mix(1.0, f.l2, 0.25);
+	let stones = mix(GS_DEBRIS_COL, tone, 0.35) * stoneLit * loose.x * mix(1.0, f.l2, 0.25);
 	// clumps of herbs and grass in several greens, not one lawn
 	let clump = gsNoise(world.xz / 5.0) * 0.5 + gsNoise(world.xz / 1.7 + 6.0) * 0.3 * f.near + mid * 0.35;
 	var turf = mix(GS_TURF_A, GS_TURF_B, smoothstep(0.25, 0.85, clump + f.h2 * 0.08)) * mix(1.0, f.l2, 0.3) * grain.x * grain.x;

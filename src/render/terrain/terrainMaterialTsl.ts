@@ -375,6 +375,8 @@ function buildFragment(r: TerrainRefs, v: VertexOut, bumpOn: boolean): Node<'vec
   const surfOver = GROUND_SURFACE_ON
     ? groundSurfaceTsl(v.vWorld, n, landSlopeDeg, splat.ruleMoist, splat.drain, splat.ruleCurv, splat.soilField, v.vViewZ, TERRAIN_TSL)
     : null;
+  // ?terDbg=5: cover of the soil + slope layer, slope / 60, soil field
+  if (TER_DBG === 5 && surfOver) return vec3(surfOver.k, landSlopeDeg.div(60), splat.soilField.add(0.5));
   // R4-P1: the ranked ids/ws texture blend. WebGL groundResolve mixes it with the
   // stored mean BEFORE the post-tints (storedMeanGroundTsl does that now).
   const tex = groundTexBlendTsl(v.vWorld, v.vViewZ, gd, splat.ids, splat.ws, TERRAIN_TSL,

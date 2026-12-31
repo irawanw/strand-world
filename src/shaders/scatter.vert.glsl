@@ -38,6 +38,7 @@ varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
 varying float vTint;
+varying vec3 vRockP; // metres in the stone's own frame, shifted per instance (rockSkin.glsl)
 varying float vViewZ;
 varying float vKeep;
 #ifdef HZ_RULE
@@ -48,6 +49,9 @@ void main() {
   vec3 p;
   vec3 n;
   vegPlace(position, normal, aParams.x, p, n);
+
+  // from the root, not from vWorld: the ground's LOD cuts move vWorld.y as you walk
+  vRockP = p + vec3(fract(aXZ.x * 0.371), 0.0, fract(aXZ.y * 0.457)) * 9.0;
 
   float base = cutsBlend(aCuts, aXZ, uCamXZ);
   vWorld = vec3(aXZ.x, base, aXZ.y) + p;

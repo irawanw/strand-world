@@ -8,22 +8,25 @@
  *   explicit gradients keep taps inside branches legal. Constants are compiled in.
  * How to change safely: numbers in config/ground/groundSurface.ts; `?gs=0` (debug only)
  *   removes the layer for an A/B. */
-import { float, sampler, wgsl, wgslFn } from 'three/tsl';
+import { cameraPosition, float, sampler, wgsl, wgslFn } from 'three/tsl';
 import type { Node } from 'three/webgpu';
-import { GROUND_SOIL_V1 as S, GROUND_SURFACE_V1 as G, MEADOW_FAR_V1 as M, SOIL_LOOK_V1 as L } from '../../config/ground/groundSurface';
+import { GROUND_PARALLAX_V1 as P, GROUND_SOIL_V1 as S, GROUND_SURFACE_V1 as G, MEADOW_FAR_V1 as M, SOIL_LOOK_V1 as L } from '../../config/ground/groundSurface';
 import { MATERIAL_SLICE_IDS } from '../../config/materialVariants';
+import { ROCK_SKIN_V1 as K } from '../../config/rockSkin';
+import { GROUND_TILE_IDS } from '../materials/groundTiles';
 import { urlParam } from '../../core/urlQuery';
 import libSrc from '../../shaders/ground/groundSurfaceLib.wgsl?raw';
 import ledgeSrc from '../../shaders/ground/groundLedge.wgsl?raw';
 import slopeSrc from '../../shaders/ground/groundSlopeLib.wgsl?raw';
 import meadowSrc from '../../shaders/ground/groundMeadow.wgsl?raw';
+import parallaxSrc from '../../shaders/ground/groundParallax.wgsl?raw';
 import mainSrc from '../../shaders/ground/groundSurface.wgsl?raw';
 import type { TerrainSharedTsl } from './terrainSharedTsl';
 
 export const GROUND_SURFACE_ON = urlParam('gs') !== '0';
 
 const slice = (id: string): number => {
-  const i = MATERIAL_SLICE_IDS.indexOf(id);
+  const i = [...MATERIAL_SLICE_IDS, ...GROUND_TILE_IDS].indexOf(id);
   if (i < 0) throw new Error(`groundSurface: no scan ${id}`);
   return i;
 };
@@ -57,8 +60,12 @@ const GS_SOIL_TILE = ${vec([1 / L.earthM, 1 / L.stonyM, 1 / L.sandM, 1 / L.mossM
 const GS_EARTH_T = ${vec(L.earthTint)};
 const GS_STONY_T = ${vec(L.stonyTint)};
 const GS_SAND_T = ${vec(L.sandTint)};
-const GS_MOSS_T = ${vec(L.mossTint)};
-const GS_LITTER_T = ${vec(L.litterTint)};
+const GS_LIE: i32 = ${slice(L.lieScan)};
+const GS_LIE_TILE: f32 = ${f(1 / L.lieM)};
+const GS_MOSS_LO = ${vec(K.mossLo)};
+const GS_MOSS_HI = ${vec(K.mossHi)};
+const GS_MOSS_RULE = ${vec([L.mossRise, L.mossWet, L.mossPatch])};
+const GS_WET = ${vec(S.moist)};
 const GS_MEADOW: i32 = ${slice(M.scan)};
 const GS_MEADOW_TILE = ${vec([1 / M.tileM[0], 1 / M.tileM[1]])};
 const GS_MEADOW_GAIN = ${vec(M.gain)};
@@ -67,6 +74,12 @@ const GS_MEADOW_DRY = ${vec(M.dry)};
 const GS_CRACK: f32 = ${f(1 / L.crackM)};
 const GS_SOIL_EDGE = ${vec([-S.edge[0] - S.thinEdge, S.edge[1]])};
 const GS_SOIL_BUMP: f32 = ${f(L.bump)};
+const GP_FADE = ${vec(P.fadeM)};
+const GP_RANGE = ${vec(P.height)};
+const GP_DEPTH: f32 = ${f(P.depthM)};
+const GP_STEPS: f32 = ${f(P.steps)};
+const GP_SMOOTH: f32 = ${f(P.smoothMips)};
+const GP_SHADE: f32 = ${f(P.shade)};
 const GS_ROCK_GREY = ${vec(G.rockGrey)};
 const GS_ROCK_TAN = ${vec(G.rockTan)};
 const GS_DEBRIS_COL = ${vec(G.debris)};
@@ -83,7 +96,7 @@ export interface GroundSurface {
 
 type SurfaceFn = (args: Record<string, unknown>) => Node<'mat4'>;
 const lib = wgsl(CONSTS + libSrc);
-const surfaceFn = wgslFn(mainSrc, [wgsl(slopeSrc, [lib])]) as unknown as SurfaceFn;
+const surfaceFn = wgslFn(mainSrc, [wgsl(slopeSrc, [lib]), wgsl(parallaxSrc, [lib])]) as unknown as SurfaceFn;
 const ledgeFn = wgslFn(ledgeSrc, [lib]) as unknown as (args: Record<string, unknown>) => Node<'float'>;
 
 const meadowFn = wgslFn(meadowSrc, [lib]) as unknown as SurfaceFn;
@@ -119,7 +132,7 @@ export function groundSurfaceTsl(
   const m = surfaceFn({
     ta: tables.matAlbedo, sa: sampler(tables.matAlbedo),
     td: tables.matDetail, sd: sampler(tables.matDetail),
-    world, n, slopeDeg, moist, drain, curv, soil, viewZ
+    world, n, slopeDeg, moist, drain, curv, soil, viewZ, eyePos: cameraPosition, sun: tables.keyDir
   }).toVar();
   const col = (i: number): Node<'vec4'> => (m as unknown as { element(k: number): Node<'vec4'> }).element(i);
   return { col: col(0).xyz, k: col(0).w, n: col(1).xyz, rough: col(1).w };

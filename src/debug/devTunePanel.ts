@@ -75,7 +75,6 @@ function rocksFolder(tune: PanelFolder): void {
   for (const k of Object.keys(SCATTER_V1.rock.densityByLayer)) {
     tr.add(SCATTER_V1.rock.densityByLayer as Record<string, number>, k, 0, 1, 0.01).name(`on ${k}`).onFinishChange(resampleRocks);
   }
-  tr.add(SCATTER_V1, 'mossAmount', 0, 1, 0.01).name('moss on rocks');
 }
 
 /** The per-frame streaming budgets (config/perf.ts is the shared one). */

@@ -26,8 +26,8 @@
  *   for AO - NOT the usual rRAO.
  *
  * How to change safely: add a rock in tools/fetch_models.mjs, re-run it, and
- * this file follows the manifest; nothing here is per-rock. Maps are 1K by
- * design (six sets = 18 uploads, ~70 MB of VRAM with mipmaps): raising the
+ * this file follows the manifest; nothing here is per-rock. Maps are 1K-2K by
+ * design (~20 MB of VRAM a 2K map with mipmaps): raising the
  * resolution is a manifest field, not a code change. */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';

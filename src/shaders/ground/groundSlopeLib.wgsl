@@ -62,8 +62,8 @@ fn slopeDebris(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>
 	p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, viewZ: f32) -> vec4<f32> {
 	let show = 1.0 - smoothstep(90.0, 260.0, viewZ);
 	if (show <= 0.0) { return vec4(1.0, 0.0, 0.0, 0.0); }
-	let c = gsHex(ta, sa, td, sd, p / GS_DEBRIS_M, gx / GS_DEBRIS_M, gy / GS_DEBRIS_M, GS_DEBRIS);
-	return vec4(mix(1.0, clamp(gsLum(c.a) / 0.155, 0.2, 2.4), show), (c.d.z - 0.38) / 0.18 * show, c.d.xy * show);
+	let c = gsStones(ta, sa, td, sd, p / GS_DEBRIS_M, gx / GS_DEBRIS_M, gy / GS_DEBRIS_M, GS_DEBRIS);
+	return vec4(mix(1.0, clamp(gsLum(c.a) / 0.155, 0.2, 2.4), show), (c.d.z - 0.24) / 0.15 * show, c.d.xy * show);
 }
 
 /** Close grain (a 12 m scan alone is a blur at arm's length): x = brightness, yz = bump. */
