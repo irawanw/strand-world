@@ -23,6 +23,8 @@ import { seatOnSlope } from '../world/scatter/slopeSeat';
 import { WATER_V1 } from '../config/water';
 import { FOREST_WALK_LAB } from '../config/forestWalkLab';
 import { OAK_WOODLAND_LAYER } from '../config/habitat/compositions/oakWoodland';
+import { CANOPY_KEEP, LONE_TREE, WOOD_RULE, WOOD_TYPES } from '../config/habitat/woodMix';
+import { decodeWoodMap, pickTree, woodAt, type WoodSample } from '../world/scatter/woodMap';
 import { GROUND_SPECIES } from '../config/habitat/compositions/groundCover';
 import { GRASS_TUFT_SPEC, MEADOW_PATCH_SPEC, tuftPresetIndex } from '../config/habitat/compositions/grassTuft';
 import { grassDensityAt } from '../world/scatter/grassPatch';
@@ -137,7 +139,18 @@ function wireMaps(recipe: Record<string, unknown>): PtWireMaps {
 let oakBand: { height: ReturnType<typeof createHeightField>; records: Float32Array } | null = null;
 const OAK_STEP_M = 5.5;
 
-function oakSitesJob(d: { seed: number; demBytes: ArrayBuffer | null; trailShape: TrailShape | null;
+/** The site rule of the real habitat: the surveyed wood map, or the height rule where there is none. */
+function woodRule(bytes: ArrayBuffer | null, spanM: number, seed: number): NonNullable<Parameters<typeof oakSites>[3]['wood']> {
+  const map = bytes ? decodeWoodMap(bytes, spanM) : null, s: WoodSample = { cover: 0, type: 0 };
+  const top = WOOD_RULE.heightM[WOOD_RULE.heightM.length - 1]!;
+  const read = (x: number, z: number, y: number): WoodSample => woodAt(map, WOOD_RULE, x, z, y - WATER_V1.seaLevelM, seed, s);
+  return {
+    cover: (x, z, y) => Math.max(read(x, z, y).cover, y < top ? LONE_TREE / CANOPY_KEEP : 0),
+    species: (x, z, y, ix, iz) => pickTree(WOOD_TYPES, read(x, z, y).type, x, z, seed, ix, iz)
+  };
+}
+
+function oakSitesJob(d: { seed: number; demBytes: ArrayBuffer | null; woodBytes?: ArrayBuffer | null; trailShape: TrailShape | null;
   extent: readonly [number, number, number, number]; band?: readonly [number, number]; slope?: boolean }): void {
   const t0 = performance.now();
   try {
@@ -155,7 +168,8 @@ function oakSitesJob(d: { seed: number; demBytes: ArrayBuffer | null; trailShape
       layer: OAK_WOODLAND_LAYER, frame: { sunFacingRad: MEADOW_SLOPE_V1.sunFacingRad },
       seaLevelM: WATER_V1.seaLevelM, shoreSetbackM: FOREST_WALK_LAB.trees.shoreSetbackM,
       shoreProbe: BEACH_PROBE,
-      keepMax: 0.5, trailCoreM: 1.2, rockCoreM: 6.5, latticeM: 50, eco: FOREST_WALK_LAB.trees.ecology,
+      wood: woodRule(d.woodBytes ?? null, d.extent[2] - d.extent[0], d.seed),
+      keepMax: CANOPY_KEEP, trailCoreM: 1.2, rockCoreM: 6.5, latticeM: 50, eco: FOREST_WALK_LAB.trees.ecology,
       // PT.8h: habitat density only - draw-time camera thinning lives in
       // fieldForestSetup's cell repack, not in generation. keepMax 0.5 is the
       // planner's GLOBAL uniform fallback: full density measured 1.91M sites

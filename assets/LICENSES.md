@@ -120,3 +120,10 @@ Baked by `tools/bake_dem.mjs` from [Mapterhorn](https://mapterhorn.com) terrain 
 - IslandsDEM 1.0: Natural Science Institute of Iceland, CC BY 4.0 (Isafjordur)
 
 We resampled the tiles to a 1024 x 1024 grid, set the sea level and cut the valley gullies deeper.
+
+## Wood map (assets/wood/leven.bin)
+
+Native Woodland Survey of Scotland, Scottish Forestry, Open Government Licence v3.0
+(https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Reproduced by Permission of
+Ordnance Survey on behalf of HMSO. © Crown copyright and database right. All rights reserved.
+Changed: wood type and canopy cover drawn on a 1024 x 1024 grid by `tools/bake_wood_map.mjs`.

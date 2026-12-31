@@ -22,7 +22,7 @@ import * as LIGHT from '../../shared/impostorLightTsl';
 import type { AtlasArrays } from './atlasArray';
 import { addCrownUniforms } from './impostorMaterialTsl';
 import { REAL_V1 } from '../../../config/realism';
-import { CANOPY_V1, canopyOn } from '../../../config/canopy';
+import { CANOPY_V1, FAR_CROWN_SUN_V1, MESH_LEAF_V1, canopyOn } from '../../../config/canopy';
 import { VEG_AA_V1 } from '../../../config/vegAa';
 import { TERRAIN_TSL } from '../../tsl/terrainSharedTsl';
 import { sunShadowAtTsl } from '../../tsl/shadowTsl';
@@ -51,6 +51,10 @@ const Q = T as unknown as QF;
  *  (REAL_V1.post.msaaSamples > 0, as GRASS_A2C); ?impA2C=0 is the A/B escape. */
 const IMP_A2C = REAL_V1.post.msaaSamples > 0
   && (typeof location === 'undefined' || new URLSearchParams(location.search).get('impA2C') !== '0');
+/** Every PT tree pack is baked at 25 m height with radius 0.6 x height (ptImpostorBake R). */
+const PT_PACK_RADIUS_M = 15;
+/** ?impOldLight=1 (A/B): the far crowns before 12-31 - no sun shadow, their own colour numbers. */
+export const IMP_OLD_LIGHT = typeof location !== 'undefined' && new URLSearchParams(location.search).get('impOldLight') === '1';
 const FN = T.Fn as unknown as (cb: () => N) => () => N;
 const f = (v: number): N => Q.float(v);
 const { hemiOctEncode, hemiOctDecode, frameRight, impBayer, anyOutOfFrame } =
@@ -223,21 +227,49 @@ function canopyDome(nOrig: N, world: N, origin: N, viewZ: N, leaf: N): N {
   return Q.select(leaf.greaterThan(f(0.02)), nb, nOrig);
 }
 
+/** user 12-31 ("in shaded area impostor vs real tree is very different"): the far tree's sun
+ *  visibility = the leaf mesh's (ptMaterials makeSunVis): the cascades at the crown surface, lifted
+ *  toward the sun by the same metres. The cascades end at splitM[2]; past them the crown shades
+ *  itself analytically: Beer-Lambert over the sun ray's path through the crown sphere. */
+function crownSunVis(world: N, n: N, origin: N, halfM: N, viewZ: N): N {
+  const L = TERRAIN_TSL.keyDir as unknown as N, C = FAR_CROWN_SUN_V1;
+  const nSun = Q.select(n.dot(L).lessThan(0), n.negate(), n);
+  const near = sunShadowAtTsl(world.add(L.mul(CANOPY_V1.sunShadowLiftM)) as never, nSun as never, viewZ as never, TERRAIN_TSL) as unknown as N;
+  const R = Q.max(halfM, f(1e-3)), d = world.sub(origin).div(R), b = d.dot(L);
+  const path = T.sqrt(Q.max(b.mul(b).sub(d.dot(d)).add(1), 0) as never) as unknown as N;
+  const through = Q.max(path.sub(b).sub(C.freePath), 0);
+  const self = Q.mix(f(1), Q.exp2(through.mul(-C.density)), f(REAL_V1.shadow.strength));
+  const sh = REAL_V1.shadow;
+  return near.mul(Q.mix(f(1), self, Q.smoothstep(f(sh.splitM[2] - sh.farFadeM), f(sh.splitM[2]), viewZ)));
+}
+
+/** The leaf mesh's albedo grade and crown AO (ptMaterials makeLeafLightNodes / makeCanopyAO), so one
+ *  leaf colour enters the light on both sides of the hand-off. pu.uTint carries the mesh's leafTint. */
+function meshLeafGrade(rgb: N, leafTint: N): N {
+  const c = rgb.mul(leafTint), lum = c.dot(Q.vec3(0.2126, 0.7152, 0.0722));
+  return Q.mix(Q.vec3(lum), c, f(CANOPY_V1.satGain * MESH_LEAF_V1.sat)).mul(f(CANOPY_V1.gain * MESH_LEAF_V1.lift));
+}
+function crownInnerAO(world: N, origin: N, halfM: N, leaf: N): N {
+  const r = Q.length(world.sub(origin)).div(Q.max(halfM, f(1e-3)));
+  const inner = Q.mix(f(CANOPY_V1.innerAO), f(1), Q.smoothstep(f(CANOPY_V1.innerAOR[0]), f(CANOPY_V1.innerAOR[1]), r));
+  return Q.mix(f(1), inner, Q.clamp(leaf, 0, 1));
+}
+
 /** FLY CP4 T1: lower crown darker (leaves under leaves): texel height above the instance
  *  origin (crown centre) over the crown half-height, scaled by the impostor instance scale. */
-function canopySelfAO(world: N, origin: N, scale: N, leaf: N): N {
+function canopySelfAO(world: N, origin: N, halfM: N, leaf: N): N {
   const C = CANOPY_V1;
-  const hRel = Q.clamp(world.y.sub(origin.y).div(Q.max(scale.mul(f(C.crownHalfM)), f(1e-3))), -1, 1);
+  const hRel = Q.clamp(world.y.sub(origin.y).div(Q.max(halfM, f(1e-3))), -1, 1);
   return Q.mix(f(1), Q.mix(f(C.lowAO), f(1), hRel.mul(0.5).add(0.5)), Q.clamp(leaf, 0, 1));
 }
 
 /** FLY CP4 T4: crown-on-crown crease shade - lower-crown outer texels darken where the
  *  CP1 far-shade map marks neighbouring crowns (map has no occluder depth, so the term is
  *  limited to the lower half hRel < 0 and the crown edge |dome.xz| high). */
-function canopyCrease(world: N, origin: N, scale: N, leaf: N): N {
+function canopyCrease(world: N, origin: N, halfM: N, leaf: N): N {
   const C = CANOPY_V1;
   const d = Q.normalize(world.sub(origin));
-  const hRel = Q.clamp(world.y.sub(origin.y).div(Q.max(scale.mul(f(C.crownHalfM)), f(1e-3))), -1, 1);
+  const hRel = Q.clamp(world.y.sub(origin.y).div(Q.max(halfM, f(1e-3))), -1, 1);
   const edge = Q.smoothstep(f(0.10), f(0.70), d.x.mul(d.x).add(d.z.mul(d.z))).mul(Q.clamp(hRel.negate(), 0, 1));
   const occ = Q.clamp(f(1).sub(farShadeMap.term(world as never) as unknown as N), 0, 1);
   return f(1).sub(f(C.creaseK).mul(edge).mul(occ).mul(Q.clamp(leaf, 0, 1)));
@@ -311,11 +343,13 @@ function colour(tA: N, tN: N, tX: N, array: boolean, tL: N | null, cut: Cut, pu:
     const cover = IMP_A2C ? Q.mix(sharp, plain, soft) : f(1);
     Q.If(IMP_A2C ? cover.lessThan(0.02) : accA.lessThanEqual(cutV), () => { Q.Discard(); });
     const inv = f(1).div(Q.max(accA, f(0.02)));
-    const albedo0 = accC.mul(inv).mul(pu.uShade).mul(pu.uTint);
+    const same = ptLeaf !== null && canopyOn() && !IMP_OLD_LIGHT;
+    const albedo0 = same ? accC.mul(inv).mul(pu.uShade) : accC.mul(inv).mul(pu.uShade).mul(pu.uTint);
     const leaf = Q.clamp(accX.y.mul(inv), 0, 1);
     // user 12-29: the SAME per-tree crown tint as the PT leaf mesh (crownTintTsl), leaf texels only
-    const albedo = ptLeaf !== null && canopyOn()
+    const tinted = ptLeaf !== null && canopyOn()
       ? albedo0.mul(Q.mix(Q.vec3(1), crownTintTsl(vYaw as never) as unknown as N, leaf)) : albedo0;
+    const albedo = same ? Q.mix(tinted.mul(f(FAR_CROWN_SUN_V1.wood)), meshLeafGrade(tinted, pu.uTint), leaf) : tinted;
     const nL = accN.mul(inv).mul(2).sub(1), depth = Q.clamp(accX.x.mul(inv), 0, 1);
     const c = Q.cos(vYaw), s = Q.sin(vYaw);
     const world = toWorld(accP.mul(inv), c, s, vScale, vOrigin);
@@ -332,15 +366,18 @@ function colour(tA: N, tN: N, tX: N, array: boolean, tL: N | null, cut: Cut, pu:
       ? Q.normalize(Q.mix(domeN, nBase, Q.smoothstep(f(0.25), f(0.6), nLen)))
       : nBase;
     const nb = can ? canopyDome(nSafe, world, vOrigin, viewZ, leaf) : nBase;
+    // An atlas array's iScale already holds the bake radius (unit proxy), a single pack's does not.
+    const crownH = vScale.mul(f(array && !IMP_OLD_LIGHT ? CANOPY_V1.crownHalfM / PT_PACK_RADIUS_M : CANOPY_V1.crownHalfM));
     // user 12-18: a PT tree pack relights with the PT leaf mesh's own maths (impostorPtLight.ts)
-    const shadeMul = can ? canopySelfAO(world, vOrigin, vScale, leaf)
-      .mul(canopyCrease(world, vOrigin, vScale, leaf)) : null;
+    const shadeMul = can ? canopySelfAO(world, vOrigin, crownH, leaf)
+      .mul(canopyCrease(world, vOrigin, crownH, leaf)).mul(same ? crownInnerAO(world, vOrigin, crownH, leaf) : f(1)) : null;
+    const key = same ? vCloudKey.mul(crownSunVis(world, Q.normalize(nb), vOrigin, crownH, viewZ)) : vCloudKey;
     const lit0 = tL ? accL.mul(inv).mul(2)
       : ptLeaf !== null ? ptShadeSpread(nb as never, albedo as never, viewDir as never, leaf as never,
-        ptLeaf, can ? CANOPY_V1.fill : 0, shadeMul as never, vCloudKey as never) as unknown as N
+        ptLeaf, can ? CANOPY_V1.fill : 0, shadeMul as never, key as never, same) as unknown as N
         : L.impShadeSpread(nb, albedo, world, viewDir, depth, leaf) as N;
     // FLY CP4 T1/T2: lower crown self-shade + saturation/gain (trees only; ?canopy=0 = identity).
-    const litG = can ? canopyGrade(lit0) : lit0;
+    const litG = can && !same ? canopyGrade(lit0) : lit0;
     const lit = ptLeaf !== null ? litG.mul(vSlopeRatio as never) as unknown as N : litG;
     const clip = Q.cameraProjectionMatrix.mul(Q.cameraViewMatrix).mul(Q.vec4(world, 1));
     Q.depth.assign(clip.z.div(clip.w));

@@ -64,7 +64,7 @@ export const CANOPY_V1: CanopyTuning = {
   lowAO: crownAoParam(0, 0.55),
   innerAO: crownAoParam(1, 0.6),
   innerAOR: [crownAoParam(2, 0.35), 1.0],
-  sunShadowLiftM: 1.5,
+  sunShadowLiftM: Number(urlParam('sunLift') ?? 1.5),
   castShadeSkyOcc: 0.45,
   satGain: 1.20,
   gain: 1.25,
@@ -91,17 +91,23 @@ export const CROWN_TINT_V1 = {
   value: 0.13
 } as const;
 
-/** Mesh-only PT leaf grade on top of CANOPY_V1 (the impostor reads CANOPY_V1 alone).
- *  lift 1.75 / sat 0.9 (12-28): brings the sun-shadowed mesh crowns' luma to the impostors.
- *  tint (12-29, user "watermelon"): linear albedo multiplier that lands the mesh crown on its
- *  impostor's hue at the user tree cam (ptMeshM=0 vs 400): mesh R/G 0.64 -> 0.86 (impostor
- *  0.88), B/G 0.36 -> 0.42 (0.44), luma 86.5 vs 87.5. ?meshSat=<f> / ?meshTint=r,g,b re-measure. */
+/** The PT leaf grade on top of CANOPY_V1, read by the near mesh AND the far picture (setPtTreeFarLook).
+ *  12-31: lift 1.75 / tint [1.85, 0.98, 1.4] only offset a bug - the sun map held every tree's proxy
+ *  BOX, so all crowns stood in shade; with real crown depth those values gave yellow crowns.
+ *  ?meshLift=<f> / ?meshSat=<f> / ?meshTint=r,g,b re-measure (both sides follow). */
 export const MESH_LEAF_V1 = ((): { lift: number; sat: number; tint: [number, number, number] } => {
   const sat = Number(urlParam('meshSat') ?? NaN);
   const v = (urlParam('meshTint') ?? '').split(',').map(Number);
   return {
-    lift: 1.75,
+    lift: Number(urlParam('meshLift') ?? 1.25),
     sat: Number.isFinite(sat) && sat >= 0 ? sat : 0.9,
-    tint: v.length === 3 && v.every(Number.isFinite) ? [v[0]!, v[1]!, v[2]!] : [1.85, 0.98, 1.4]
+    tint: v.length === 3 && v.every(Number.isFinite) ? [v[0]!, v[1]!, v[2]!] : [1.3, 1, 1.15]
   };
 })();
+
+/** user 12-31: the far (impostor) crown's sun, on top of the same cascades the mesh reads.
+ *  Past the cascades (splitM[2], 160 m) a crown shades itself: 2^(-density x path), path = the sun
+ *  ray's way out of the crown sphere in crown radii, less freePath (the shell a leaf escapes).
+ *  wood = bark albedo gain (the old 0.56 x canopy gain). Fit density to the cascades' crown luma at
+ *  120-150 m, never to taste. */
+export const FAR_CROWN_SUN_V1 = { density: 2, freePath: 0.3, wood: 0.7 } as const;

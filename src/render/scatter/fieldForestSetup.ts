@@ -60,6 +60,8 @@ export interface FieldMountOpts {
    *  its footprint (world/scatter/footprintThin). */
   layers?: { packs: readonly LoadedPack[]; arrays: AtlasArrays; treeScales: readonly number[];
     pick: (x: number, z: number) => number; poolLayer: number; crownR: readonly number[];
+    /** the layer of every record, already chosen (mixed species); replaces `pick` */
+    layerOf?: Uint8Array;
     /** Ecology needs the site records for its interior field; built before thinning. */
     pickFactory?: (records: Float32Array, stride: number) => (x: number, z: number) => number };
   heightAt: (x: number, z: number) => number;
@@ -240,9 +242,9 @@ export async function mountFieldImpostor(o: FieldMountOpts): Promise<THREE.Mesh 
  *  crowns is the site's own yaw hash (records +3), so no second hash is invented here. */
 function thinByCrown(all: Float32Array, lay: NonNullable<FieldMountOpts['layers']>):
   { records: Float32Array; layerOf: Uint8Array } {
-  const n = all.length / 6, layer = new Uint8Array(n);
+  const n = all.length / 6, layer = lay.layerOf ?? new Uint8Array(n);
   const pick = lay.pickFactory?.(all, 6) ?? lay.pick;
-  for (let i = 0; i < n; i++) layer[i] = pick(all[i * 6]!, all[i * 6 + 2]!);
+  if (!lay.layerOf) for (let i = 0; i < n; i++) layer[i] = pick(all[i * 6]!, all[i * 6 + 2]!);
   // Equal crowns (PT tree form variants, user 12-29): nothing to thin, no size mix to report -
   // the 30 m ecology scan alone cost seconds of boot over the ~950k habitat sites.
   if (lay.crownR.every((r) => r === lay.crownR[0])) return { records: all, layerOf: layer };

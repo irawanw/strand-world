@@ -39,6 +39,8 @@ import { isBeachAt, type BeachProbe } from '../shoreSetback';
  * rtlab forest mask uses (seeds 1/2 jitter, 3 keep, 21 yaw), shared so the two
  * site generators cannot drift. */
 
+/** Slope probe span on the wood path, metres. */
+const SLOPE_TAP_M = 12;
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 const smooth01 = (v: number): number => { const t = clamp01(v); return t * t * (3 - 2 * t); };
 
@@ -102,10 +104,39 @@ export interface OakSitesOpts {
    * lattice origin, so concatenating every band in row order = one full pass, byte
    * for byte); the lattice is filled only on the rows those candidates read. */
   readonly rows?: readonly [number, number];
+  /** 12-31 real habitat: cover (0..1 of the grid) and the species index at a site (woodMap.ts). It
+   *  REPLACES the layer score and the patch mask; sea, beach, slope and trail rules still apply.
+   *  The species goes to record float 5. Needs latticeM > 0. */
+  readonly wood?: { cover: (x: number, z: number, y: number) => number;
+    species: (x: number, z: number, y: number, ix: number, iz: number) => number };
+}
+
+/** Trail bounding box + 4 m margin, null without a trail. */
+function trailBounds(index: FieldRecordIndex): readonly [number, number, number, number] | null {
+  if (!index.trail) return null;
+  const p = index.trail.points, b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 1 < p.length; i += 2) {
+    b[0] = Math.min(b[0], p[i]!); b[2] = Math.max(b[2], p[i]!);
+    b[1] = Math.min(b[1], p[i + 1]!); b[3] = Math.max(b[3], p[i + 1]!);
+  }
+  return [b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4];
+}
+
+/** Ground slope from two more height taps, degrees. */
+function tapSlopeDeg(height: Pick<HeightField, 'heightAt'>, x: number, z: number, h0: number): number {
+  return Math.atan(Math.hypot(height.heightAt(x + SLOPE_TAP_M, z) - h0,
+    height.heightAt(x, z + SLOPE_TAP_M) - h0) / SLOPE_TAP_M) * 180 / Math.PI;
+}
+
+/** PT.10g: generalised patch mask. Defaults (pf 0.25, cut 0.35) reproduce the oak curve exactly;
+ *  ground species pass pf 0 + their patchCover cut. */
+function patchMask(o: OakSitesOpts, x: number, z: number): number {
+  const patch = fbm(x / o.patchScaleM, z / o.patchScaleM, o.seed + (o.patchSalt ?? 0)), pf = o.patchFloor ?? 0.25;
+  return pf + (1 - pf) * smooth01((patch - (o.patchCut ?? 0.35)) / 0.3);
 }
 
 /**
- * Habitat oak sites as stride-6 records (x, y, z, yaw, scale, variant=0).
+ * Habitat oak sites as stride-6 records (x, y, z, yaw, scale, species).
  * With latticeM > 0 the habitat score is sampled on a coarse lattice and bilinearly
  * interpolated per candidate; sea level, slope, trail core and rock core stay exact
  * per candidate (trail distance only near the trail's bounding box + margin, where
@@ -138,6 +169,11 @@ export function oakSites(height: Pick<HeightField, 'heightAt'>,
       // (the record's slope/moisture/curvature taps dominate the lattice
       // build). Shore candidates still get the exact heightAt check below.
       const h0 = height.heightAt(nx2, nz2);
+      if (o.wood) { // the wood map needs only the slope: two more taps, not a full record
+        latH[k] = h0;
+        latSlope[k] = h0 < seaMin - 1 ? 0 : tapSlopeDeg(height, nx2, nz2, h0);
+        continue;
+      }
       if (h0 < seaMin - 1) { latS[k] = 0; latSlope[k] = 0; latH[k] = h0; continue; }
       const rec = fieldRecordAt(height, fields, index, nx2, nz2);
       latS[k] = habitatScore(rec, o.layer, o.frame);
@@ -153,17 +189,7 @@ export function oakSites(height: Pick<HeightField, 'heightAt'>,
     const s01 = arr[(iz + 1) * latNx + ix]!, s11 = arr[(iz + 1) * latNx + ix + 1]!;
     return (s00 * (1 - tx) + s10 * tx) * (1 - tz) + (s01 * (1 - tx) + s11 * tx) * tz;
   };
-  // Trail bbox (+margin): exact trail distance only pays inside it.
-  let trailBox: readonly [number, number, number, number] | null = null;
-  if (index.trail) {
-    const p = index.trail.points;
-    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-    for (let i = 0; i + 1 < p.length; i += 2) {
-      minX = Math.min(minX, p[i]!); maxX = Math.max(maxX, p[i]!);
-      minZ = Math.min(minZ, p[i + 1]!); maxZ = Math.max(maxZ, p[i + 1]!);
-    }
-    trailBox = [minX - 4, minZ - 4, maxX + 4, maxZ + 4];
-  }
+  const trailBox = trailBounds(index); // exact trail distance only pays inside it
   const modScore = (sc: number, x: number, z: number): number => o.scoreMod ? sc * o.scoreMod(sc, x, z) : sc;
   const out: number[] = [];
   const nx = Math.ceil((maxX - minX) / step), nz = Math.ceil((maxZ - minZ) / step);
@@ -190,14 +216,10 @@ export function oakSites(height: Pick<HeightField, 'heightAt'>,
     if (latS && latSlope && latH) {
       if (bilinear(latH, x, z) < seaMin - 1) continue;
       if (bilinear(latSlope, x, z) >= 38) continue;
-      score = modScore(bilinear(latS, x, z), x, z);
+      score = o.wood ? o.wood.cover(x, z, bilinear(latH, x, z)) : modScore(bilinear(latS, x, z), x, z);
       if (keepHash >= Math.max(score * effKeep, floor)) continue;
     }
-    const patch = fbm(x / o.patchScaleM, z / o.patchScaleM, o.seed + (o.patchSalt ?? 0));
-    // PT.10g: generalised patch mask. Defaults (pf 0.25, cut 0.35) reproduce the
-    // oak curve exactly; ground species pass pf 0 + their patchCover cut.
-    const pf = o.patchFloor ?? 0.25;
-    const patchMod = pf + (1 - pf) * smooth01((patch - (o.patchCut ?? 0.35)) / 0.3);
+    const patchMod = o.wood ? 1 : patchMask(o, x, z);
     if (keepHash >= Math.max(patchMod * effKeep, floor)) continue;
     if (latS && latSlope && latH) {
       if (keepHash >= Math.max(score * patchMod * effKeep, floor)) continue;
@@ -225,7 +247,8 @@ export function oakSites(height: Pick<HeightField, 'heightAt'>,
     }
     const age = Math.min(1, Math.max(0, ctx.age(x, z)));
     const sizeF = (0.72 + 0.5 * age) * (0.85 + 0.3 * hash3(ix + salt, iz, 11));
-    out.push(x, y, z, hash3(ix + salt, iz, 21) * Math.PI * 2, sizeF, 0);
+    out.push(x, y, z, hash3(ix + salt, iz, 21) * Math.PI * 2, sizeF,
+      o.wood ? o.wood.species(x, z, y, ix, iz) : 0);
   }
   return Float32Array.from(out);
 }

@@ -192,6 +192,7 @@ function makeBakeMaterials(barkTex: THREE.Texture, leafTex: THREE.Texture) {
     const c = barkMap;
     return T.vec4(c.rgb, T.float(1));
   })() as never;
+  const leafGain = T.uniform(1);
   const leafAlb = new MeshBasicNodeMaterial({ alphaTest: 0.43, side: THREE.DoubleSide });
   leafAlb.colorNode = T.Fn(() => {
     const c = leafMap;
@@ -201,7 +202,7 @@ function makeBakeMaterials(barkTex: THREE.Texture, leafTex: THREE.Texture) {
     // this node's alpha, so forcing 1 disabled the discard and baked each
     // card quad's transparent padding as opaque black (whole-plant card/fern
     // species: giant black squares; tight shrub leaf cards hid it).
-    return T.vec4(c.rgb.mul(T.vertexColor().rgb), c.a);
+    return T.vec4(c.rgb.mul(T.vertexColor().rgb).mul(leafGain), c.a);
   })() as never;
   const normalMat = new MeshBasicNodeMaterial({ side: THREE.DoubleSide });
   normalMat.positionNode = T.Fn(() => {
@@ -213,7 +214,7 @@ function makeBakeMaterials(barkTex: THREE.Texture, leafTex: THREE.Texture) {
   auxWood.colorNode = auxNode(false) as never;
   const auxLeaf = new MeshBasicNodeMaterial({ side: THREE.DoubleSide });
   auxLeaf.colorNode = auxNode(true) as never;
-  return { barkMap, leafMap, woodAlb, leafAlb, normalMat, auxWood, auxLeaf };
+  return { barkMap, leafMap, leafGain, woodAlb, leafAlb, normalMat, auxWood, auxLeaf };
 }
 /** One material set for every bake: its shaders build once, each bake only points the two texture
  *  nodes at its own maps (safe: a bake sets them and draws all its frames without an await). */
@@ -243,6 +244,8 @@ export interface PtImpostorBakeResult {
 export interface BakeOpts {
   refH?: number; kind?: string; radiusMinM?: number;
   cut?: readonly [number, number] | undefined; cellPx?: number | undefined;
+  /** leaf brightness baked into the picture (woodMix.ts farGain) */
+  leafGain?: number | undefined;
 }
 
 /** Bake the PT L0 atlas on the WebGPU renderer. Null on any failure. */
@@ -276,7 +279,7 @@ export async function bakePtImpostor(renderer: THREE.WebGLRenderer,
   const barkTex = ptMapTexture(maps.bark.albedo, true, true), leafTex = ptMapTexture(maps.leaf.albedo, true, false);
   bakeMats ??= makeBakeMaterials(barkTex, leafTex);
   const { woodAlb, leafAlb, normalMat, auxWood, auxLeaf } = bakeMats;
-  bakeMats.barkMap.value = barkTex; bakeMats.leafMap.value = leafTex;
+  bakeMats.barkMap.value = barkTex; bakeMats.leafMap.value = leafTex; bakeMats.leafGain.value = opts.leafGain ?? 1;
 
   const scene = new THREE.Scene();
   const woodMesh = new THREE.Mesh(woodSrc, woodAlb);

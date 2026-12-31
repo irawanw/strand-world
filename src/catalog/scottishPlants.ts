@@ -1,10 +1,9 @@
-/* scottishPlants.ts - catalog DATA: 5 trees, 5 bushes and 5 flowers of the Scottish west coast.
+/* scottishPlants.ts - catalog DATA: 2 trees, 5 bushes and 5 flowers of the Scottish west coast.
  * Purpose: ground-fill rows (config/habitat/compositions/groundCover.ts GROUND_SPECIES ends with
  *   them): TreeGen preset key (catalog/trees.ts), habitat bands, grouping, streaming ring, cost.
  * Inputs: sea level + shore setback (groundSpec.ts). Outputs: SCOTTISH_PLANTS.
- * Habitats (heights are above the sea): pine on dry knolls and slopes to 500 m; birch everywhere
- *   but the bog, to 550 m; rowan single on the hillsides, the highest tree; alder at the loch and in
- *   wet hollows; holly single in and beside the low woods. Gorse on dry sunny banks, blackthorn and dog
+ *   The forest trees (oak, birch, alder, willow, ash, pine, spruce) are config/habitat/woodMix.ts.
+ * Habitats (heights are above the sea): rowan single on the hillsides, the highest tree; holly single in and beside the low woods. Gorse on dry sunny banks, blackthorn and dog
  *   rose on low pasture, broom on the banks above them, blaeberry on the moor. Bluebell in the oak
  *   woods, flag iris on wet flat ground, thistle on dry pasture, poppy and daffodil in low meadow.
  * Invariants: rows stream by 256 m tiles round the camera, so nothing here is tied to one map.
@@ -42,18 +41,9 @@ const FLOWER = {
 const size = (m: number): { refHM: number; heightM: number } => ({ refHM: m, heightM: m });
 
 const TREES: readonly GroundSpeciesSpec[] = [
-  { ...TREE, arm: 'gpPine', species: 'pineScots', name: 'Scots Pine', leafTint: [0.58, 0.54, 0.7], farShade: 1,
-    ...size(15), spacingM: 52, patchScaleM: 170,
-    layer: habitat('treePine', [0, 0, 30, 37], [12, 35, 380, 500], [0, 0, 0.42, 0.62], [2, 7, 9], 0.45, 0.04) },
-  { ...TREE, arm: 'gpBirch', species: 'birchSilver', name: 'Silver Birch', leafTint: [0.95, 0.87, 0.82], farShade: 0.67,
-    ...size(12), spacingM: 46, patchScaleM: 130,
-    layer: habitat('treeBirch', [0, 0, 30, 37], [0, 10, 420, 550], [0.02, 0.08, 0.8, 0.97], [2, 7, 7], 0.45, 0.05) },
   { ...TREE, arm: 'gpRowan', species: 'rowan', name: 'Rowan', leafTint: [0.78, 0.62, 0.6], farShade: 0.84,
     ...size(8), spacingM: 50, patchScaleM: 90,
     layer: habitat('treeRowan', [3, 8, 33, 37], [15, 40, 480, 620], [0, 0.03, 0.7, 0.9], [1, 2, 6], 0.42, 0.06) },
-  { ...TREE, arm: 'gpAlder', species: 'alder', name: 'Alder', leafTint: [1.04, 0.8, 0.96], farShade: 0.66,
-    ...size(12), spacingM: 34, patchScaleM: 80,
-    layer: habitat('treeAlder', [0, 0, 14, 22], [-10, 1, 70, 140], [0.4, 0.58, 1, 1.01], [2, 6, 6], 0.42, 0.03) },
   { ...TREE, arm: 'gpHolly', species: 'holly', name: 'Holly', leafTint: [0.98, 0.66, 0.6], farShade: 0.82,
     ...size(6.5), spacingM: 48, patchScaleM: 100, minGapM: 3,
     layer: habitat('treeHolly', [0, 0, 26, 34], [2, 8, 190, 290], [0.02, 0.1, 0.7, 0.85], [1, 3, 7], 0.42, 0.05) }

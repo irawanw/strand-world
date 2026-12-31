@@ -70,6 +70,8 @@ export interface OakSitesInput {
   seed: number;
   /** raw DEM bytes (DemSource.bytes), cloned by postMessage - null = procedural-only height */
   demBytes: ArrayBuffer | null;
+  /** the window's wood map (assets/wood, tools/bake_wood_map.mjs); null = the height rule */
+  woodBytes?: ArrayBuffer | null;
   /** plain TrailShape object (structured-cloneable) or null */
   trailShape: unknown;
   /** candidate extent [minX, minZ, maxX, maxZ] (PT.8c2: the DEM window) */

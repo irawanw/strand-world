@@ -1,6 +1,6 @@
 # STRAND
 
-A walking world in the browser: a Scottish loch and coast, oak woods, meadows, hills with gullies,
+A walking world in the browser: a Scottish loch and coast, native woods placed by the real woodland survey, meadows, hills with gullies,
 volumetric clouds and a moving sea. Built with three.js, TypeScript and WebGPU.
 
 **[Play it](https://irawanw.github.io/strand/)** (desktop Chrome or Edge with WebGPU and a real graphics

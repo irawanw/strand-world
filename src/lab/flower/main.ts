@@ -40,7 +40,8 @@ import { ptOakRecipe, groundRecipe } from '../../veg/pt/ptRecipe';
 import { PT_OAK_WIND, PT_BUSH_WIND, PT_FORB_SWAY, PT_OAK_FLUTTER, PT_OAK_STRENGTH_PER_MPS } from '../../config/ptWind';
 import { PT_OAK_LEAF } from '../../config/ptOak';
 import { OAK_VARIANT, OAK_BUILD_M } from '../../world/scatter/oakMix';
-import { ptTreeImpostorShade } from '../../config/impostorLook';
+import { MESH_LEAF_V1 } from '../../config/canopy';
+import { setPtTreeFarLook } from '../../config/impostorLook';
 import { buildPtAssets, type PtBuildResult } from '../../veg/pt/ptBuild';
 import { ptMaterials, leafRoughFloorFor, type PtMaterials } from '../../veg/pt/ptMaterials';
 import { bakePtImpostor } from '../../veg/pt/ptImpostorBake';
@@ -54,7 +55,8 @@ const NEAR = ['lupine', 'fireweed', 'bracken', 'ladyFern', 'oxeye', 'milfoil', '
  *  exactly as groundSystem / plantPtStand build them. */
 const WOODY = ['scrubDwarf', 'scrubTall', 'juniperLow', 'heather', 'hazel'] as const;
 interface LabSpec { species: string; name: string; heightM: number; refHM: number;
-  lodM?: readonly number[] | undefined; tree: boolean; stand: boolean; farCut?: readonly [number, number] | undefined }
+  lodM?: readonly number[] | undefined; tree: boolean; stand: boolean;
+  leafTint?: readonly [number, number, number] | undefined; farCut?: readonly [number, number] | undefined }
 const LEVELS = ['0', '1', '2', 'imp'] as const;
 type Level = (typeof LEVELS)[number];
 const LEVEL_NAME: Record<Level, string> = { 0: 'L0 (real, near)', 1: 'L1 (real, mid)', 2: 'L2 (card - not used, meshM 27)', imp: 'impostor (far)' };
@@ -64,9 +66,10 @@ const worldSeed = Number(q.get('seed')) || 7;
 let windStrength = Number(q.get('wind')) || 0;
 const specs: LabSpec[] = [...NEAR, ...WOODY, ...SCOTTISH_PLANTS.map((s) => s.species)].map((k) => GROUND_SPECIES.find((s) => s.species === k))
   .filter((s) => !!s).map((s) => ({ species: s.species, name: s.name, heightM: s.heightM, refHM: s.refHM,
-    lodM: s.lodM, tree: s.tree === true, stand: false, farCut: s.farCut }));
+    lodM: s.lodM, tree: s.tree === true, stand: false,
+    leafTint: s.leafTint, farCut: s.farCut }));
 specs.push({ species: 'englishOak', name: `${PT_SPECIES_PRESETS.englishOak} (PT stand)`, heightM: OAK_VARIANT.heightM,
-  refHM: OAK_VARIANT.heightM, tree: true, stand: true });
+  refHM: OAK_VARIANT.heightM, tree: true, stand: true, leafTint: MESH_LEAF_V1.tint });
 const presetOf = (key: string): string => PT_SPECIES_PRESETS[key as keyof typeof PT_SPECIES_PRESETS] ?? key;
 
 const renderer = new WebGPURenderer({ antialias: true });
@@ -196,7 +199,7 @@ async function impostorLevel(s: Shown): Promise<THREE.Object3D | null> {
   const shadeQ = Number(q.get('impShade'));
   const u = ((imp as THREE.Mesh | null)?.material as THREE.ShaderMaterial | undefined)?.uniforms;
   if (u?.uShade && shadeQ > 0) u.uShade.value = shadeQ;
-  else if (u?.uShade && s.spec.tree) u.uShade.value = ptTreeImpostorShade();
+  else if (s.spec.tree) setPtTreeFarLook(u, s.spec.leafTint ?? [1, 1, 1]);
   console.info(`[flab] ${s.spec.species}: impostor bake+mount ${(performance.now() - t0).toFixed(0)} ms ${imp ? 'ok' : 'FAILED'}`);
   return imp;
 }
@@ -237,7 +240,8 @@ async function select(species: string, level: Level): Promise<void> {
     // the game's wind: per-branch sway on woody kinds (their grow carries 'bwind')
     const branch = bwindOn && built.lods[0]!.wood.hasAttribute('bwind') ? (spec.tree ? PT_OAK_WIND : PT_BUSH_WIND) : null;
     const mats = ptMaterials(built.maps, spec.heightM, { leafRoughFloor: leafRoughFloorFor(spec.species), branch,
-      forb: branch || spec.tree || !bwindOn ? null : PT_FORB_SWAY, canopy: spec.tree });
+      forb: branch || spec.tree || !bwindOn ? null : PT_FORB_SWAY, canopy: spec.tree,
+      leafTint: spec.leafTint });
     mats.setSun(sun.position.clone().normalize(), sun.color, sun.intensity);
     mats.setAmbient(skyC, groundC);
     cur = { spec, built, mats, levels: new Map(), owned: [], leafS: leafSel.value, branch: branch !== null };

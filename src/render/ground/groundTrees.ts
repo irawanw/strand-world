@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { GROUND_SWAY, type GroundSpeciesSpec } from '../../config/habitat/compositions/groundCover';
 import { PT_BUSH_WIND, PT_FORB_SWAY, PT_OAK_FLUTTER, PT_OAK_STRENGTH_PER_MPS, PT_OAK_WIND } from '../../config/ptWind';
-import { ptTreeImpostorShade } from '../../config/impostorLook';
+import { setPtTreeFarLook } from '../../config/impostorLook';
 import { bakePtImpostor, type PtImpostorBakeResult } from '../../veg/pt/ptImpostorBake';
 import type { PtBuildResult } from '../../veg/pt/ptBuild';
 import { ptMaterials, leafRoughFloorFor, type PtMaterials } from '../../veg/pt/ptMaterials';
@@ -56,8 +56,7 @@ export function bakeFar(renderer: THREE.WebGLRenderer, spec: GroundSpeciesSpec, 
 
 /** The far relight a tree shares with the stand (ground plants keep their pack's own). */
 export function setFarLook(spec: GroundSpeciesSpec, imp: THREE.Mesh | null): void {
-  const u = (imp?.material as THREE.ShaderMaterial | undefined)?.uniforms?.uShade;
-  if (u && spec.tree) u.value = spec.farShade ?? ptTreeImpostorShade();
+  if (spec.tree) setPtTreeFarLook((imp?.material as THREE.ShaderMaterial | undefined)?.uniforms, spec.leafTint ?? [1, 1, 1], spec.farShade);
 }
 
 /** Drive every species from the live wind (and, for trees, the live sun and sky). */

@@ -36,8 +36,11 @@ function makeArray(w: number, h: number, n: number, zero: Uint8Array): THREE.Dat
 
 export interface PtImpostorArrayResult { packs: LoadedPack[]; arrays: AtlasArrays; dispose(): void }
 
+/** One layer: its L2-first lods, its species' maps and its picture's leaf brightness. */
+export interface ArrayVariant { lods: readonly PtLod[]; maps: PtWireMaps; leafGain?: number | undefined }
+
 export async function bakePtImpostorArray(renderer: THREE.WebGLRenderer,
-  variants: ReadonlyArray<readonly PtLod[]>, maps: PtWireMaps, heightM: number): Promise<PtImpostorArrayResult | null> {
+  variants: readonly ArrayVariant[], heightM: number): Promise<PtImpostorArrayResult | null> {
   const t0 = performance.now();
   const r = renderer as unknown as CopyRenderer;
   const packs: LoadedPack[] = [];
@@ -45,7 +48,7 @@ export async function bakePtImpostorArray(renderer: THREE.WebGLRenderer,
   let srcMips = 0;
   try {
     for (let v = 0; v < variants.length; v++) {
-      const baked = await bakePtImpostor(renderer, variants[v]!, maps, heightM);
+      const baked = await bakePtImpostor(renderer, variants[v]!.lods, variants[v]!.maps, heightM, { leafGain: variants[v]!.leafGain });
       if (!baked) throw new Error(`variant ${v} bake failed`);
       const src = [baked.pack.albedo, baked.pack.normal, baked.pack.aux] as THREE.Texture[];
       const img = src[0]!.image as { width: number; height: number };

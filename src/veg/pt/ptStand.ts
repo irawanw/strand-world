@@ -26,7 +26,8 @@ import { StorageInstancedBufferAttribute } from 'three/webgpu';
 import { bayer4 } from '../../render/shared/ditherTsl';
 import { trackInstanceMatrix } from '../../render/tsl/uniformUploads';
 import { setImpostorNearHole } from '../../render/veg/pack/impostorBlendTsl';
-import { ptTreeImpostorShade } from '../../config/impostorLook';
+import { setPtTreeFarLook } from '../../config/impostorLook';
+import { MESH_LEAF_V1 } from '../../config/canopy';
 import { FOREST_WALK_LAB } from '../../config/forestWalkLab';
 import { lodBands, OAK_PIXEL_RULE } from '../../lod/pixelRule';
 import { VEG_AA_V1 } from '../../config/vegAa';
@@ -50,13 +51,15 @@ import { bakeSlopeKeyMap, installSlopeKeyNormals } from '../../render/tsl/slopeK
 
 /** Slack on cascade 0's fit radius for the texel snap + one frame of camera motion, metres. */
 const C0_MARGIN_M = 2;
-import { PT_OAK_FLUTTER, PT_OAK_STRENGTH_PER_MPS, PT_OAK_WIND } from '../../config/ptWind';
 import { buildOakSitesPar, type PtLod } from './ptBuild';
 import { woodBaseRadius } from '../../world/scatter/slopeSeat';
-import { ptMaterials, type PtMaterials } from './ptMaterials';
-import { ptOakVariantCount, ptOakVariantScale } from '../../config/ptOakVariants';
+import type { PtMaterials } from './ptMaterials';
+import { ptOakVariantScale } from '../../config/ptOakVariants';
 import { mergeVariantLods } from './ptVariantDraw';
-import { assignVariants, growOakVariants, hasIndirectFirstInstance, variantLayers } from './ptStandVariants';
+import { hasIndirectFirstInstance, variantLayers } from './ptStandVariants';
+import { arrayVariantsOf, assignLayers, fieldLayers, growFieldTrees, logPlanted, speciesMaterials } from './ptFieldTrees';
+import { joinStands, lightSpecies } from './ptStandJoin';
+import { woodMapBytes } from '../../world/dem/woodMapUrl';
 import type { FieldMountOpts } from '../../render/scatter/fieldForestSetup';
 import type { LoadedPack } from '../../render/veg/pack/packLoader';
 
@@ -206,17 +209,17 @@ export function buildPtStand(scene: THREE.Scene, lodsIn: readonly PtLod[] | Read
     camPos0: THREE.Vector3; liteLeaf?: boolean; cap0?: number; cap1?: number; cap2?: number;
     /** user 12-29 oak variants: the variant (index into lodsIn) of site i; absent = variant 0. */
     variantOf?: Uint8Array;
+    owns?: (site: number) => boolean; // the sites this stand may claim; absent = every site
     /** user 12-29 "fix fps": one mesh per level draws every variant (ptVariantDraw). */
     mergeDraw?: boolean }): PtStand {
   // One pool claims over ALL sites (one claim cap, one mesh radius, one impostor hole, the same
   // level caps); each variant only owns its own bucket set, filled through the pool's take filter.
   const lodsV = (Array.isArray(lodsIn[0]) ? lodsIn : [lodsIn]) as ReadonlyArray<readonly PtLod[]>;
-  const vOf = opts.variantOf;
+  const { camera, variantOf: vOf } = opts;
   const mergedV = opts.mergeDraw === true && lodsV.length > 1 && vOf ? mergeVariantLods(lodsV) : null;
   const drawV = mergedV ? [mergedV.lods] : lodsV;
   const takeOf = (v: number): ((site: number) => boolean) | undefined =>
     lodsV.length > 1 && vOf ? (site) => vOf[site] === v : undefined;
-  const { camera } = opts;
   const getScreenH = (): number => typeof opts.screenH === 'function' ? opts.screenH() : opts.screenH;
   const screenH0 = getScreenH();
   const bands = lodBands(OAK_PIXEL_RULE, camera.fov, screenH0);
@@ -255,7 +258,7 @@ export function buildPtStand(scene: THREE.Scene, lodsIn: readonly PtLod[] | Read
   registerCaster({ provider: () => shadows.flatMap((b) => live(b.wood)), depthFor: () => mats.barkDepth, cascades: 1 });
   registerCaster({ provider: () => shadows.flatMap((b) => live(b.leaf)), depthFor: () => mats.leafDepth, cascades: 1 });
 
-  const pool = new PtPool(bands, sites, caps, capacity, NEAR_SHADOW_M, baseRadius0);
+  const pool = new PtPool(bands, sites, caps, capacity, NEAR_SHADOW_M, baseRadius0, opts.owns);
   const syncView = makeViewSync(camera, getScreenH, (b, r) => pool.setView(b, r));
 
   // PT.10L: local bounding sphere of the L0 tree (wood + leaf) for the frustum cull.
@@ -383,7 +386,8 @@ export async function plantPtStand(o: PlantPtStandOpts): Promise<PlantedPtStand 
   // Boot: the sites run in row bands over several workers, in parallel with the oak
   // build (both used to be serial on the critical path: 16.6 s + 1.4 s on the 3060).
   const nBands = Math.max(1, Math.min(6, Math.floor((navigator.hardwareConcurrency || 4) / 2)));
-  const sitesP = buildOakSitesPar({ seed: o.seed, demBytes: o.demBytes, trailShape, extent }, nBands);
+  const sitesP = (o.demBytes ? woodMapBytes() : Promise.resolve(null)).then((woodBytes) =>
+    buildOakSitesPar({ seed: o.seed, demBytes: o.demBytes, woodBytes, trailShape, extent }, nBands));
   sitesP.catch(() => undefined);
   // PT.8i winner = combined arms a+b+c, now DEFAULT; URL flags override:
   // ?ptCap0=N L0 cap, ?ptLeafLite=0 full L1/L2 leaf material, ?ptL1Keep=F L1 card keep.
@@ -391,16 +395,13 @@ export async function plantPtStand(o: PlantPtStandOpts): Promise<PlantedPtStand 
     const raw = o.wp.get(k);
     return raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : undefined;
   };
-  const cap0 = capOf('ptCap0'), cap1 = capOf('ptCap1'), cap2 = capOf('ptCap2');
-  const liteLeaf = o.wp.get('ptLeafLite') !== '0';
-  // user 12-18: smaller, denser oak leaves (config/ptOak.ts); ?ptLeafOld=1 = preset leaves.
-  const nVar = ptOakVariantCount();
-  const { recipe, builtP } = growOakVariants(o, nVar, capOf);
+  const cap0 = capOf('ptCap0'), cap1 = capOf('ptCap1'), cap2 = capOf('ptCap2'),
+    liteLeaf = o.wp.get('ptLeafLite') !== '0';
+  const species = fieldLayers(), builtP = growFieldTrees(o, capOf);
   const [sites, builtAll] = await Promise.all([sitesP, builtP.catch(async (err: unknown) => {
     (await sitesP.catch(() => null))?.close(); throw err;
   })]);
-  const built = builtAll[0]!;
-  const variantOf = assignVariants(sites.records, nVar);
+  const built = builtAll[0]!, layerOf = assignLayers(sites.records, o.heightM);
   console.info(`[pt] oakSites ${sites.count} in ${sites.ms.toFixed(0)} ms, ${nBands} bands (extent ${extent[2] - extent[0]}x${extent[3] - extent[1]} m)`);
   // K4 slope seat in the same workers, overlapping the impostor bake below. The radius
   // is fieldForestSetup's: woodBaseRadius(pack.wood = L2 wood) x treeScale (heightM/buildM).
@@ -408,41 +409,31 @@ export async function plantPtStand(o: PlantPtStandOpts): Promise<PlantedPtStand 
   const seatR = woodBaseRadius(built.lods[2]!.wood.getAttribute('position')!.array as Float32Array) * (o.heightM / o.buildM);
   const seatP = sites.seat(seatR);
   seatP.catch(() => undefined);
-  // user 12-18: per-branch wind (trunk still); ?ptBranchWind=0 = TreeGen's height bend.
-  const branchOn = o.wp.get('ptBranchWind') !== '0' && built.lods[0]!.wood.hasAttribute('bwind');
-  const mats = ptMaterials(built.maps, recipe.heightM, { instanced: true, branch: branchOn ? PT_OAK_WIND : null, canopy: true });
-  const stand = buildPtStand(o.scene, builtAll.map((b) => b.lods), mats, sites.records,
+  const matsOf = speciesMaterials(builtAll, o.heightM, o.wp.get('ptBranchWind') !== '0');
+  const stand = joinStands(species.map(({ first, forms }, k) => buildPtStand(o.scene,
+    builtAll.slice(first, first + forms).map((b) => b.lods), matsOf[k]!, sites.records,
     { camera: o.camera, screenH: () => o.renderer.domElement.height, camPos0: o.camera.position.clone(),
-      liteLeaf, variantOf, mergeDraw: hasIndirectFirstInstance(o.renderer) && o.wp.get('ptVarMerge') !== '0',
+      liteLeaf, variantOf: first === 0 ? layerOf : layerOf.map((l) => l - first),
+      owns: (i) => layerOf[i]! >= first && layerOf[i]! < first + forms,
+      mergeDraw: hasIndirectFirstInstance(o.renderer) && o.wp.get('ptVarMerge') !== '0',
       ...(cap0 !== undefined ? { cap0 } : {}), ...(cap1 !== undefined ? { cap1 } : {}),
-      ...(cap2 !== undefined ? { cap2 } : {}) });
-  let tt = 0;
-  let farImpMesh: THREE.Mesh | null = null;
-  let holeX = NaN, holeY = NaN;
+      ...(cap2 !== undefined ? { cap2 } : {}) })));
+  let farImpMesh: THREE.Mesh | null = null, tt = 0, holeX = NaN, holeY = NaN;
   const syncHole = (): void => {
-    if (!farImpMesh) return;
     const [x, y] = stand.nearHole();
-    if (x === holeX && y === holeY) return;
-    holeX = x; holeY = y;
+    if (!farImpMesh || (x === holeX && y === holeY)) return;
+    [holeX, holeY] = [x, y];
     setImpostorNearHole(farImpMesh.material as THREE.Material, x, y);
   };
   const tick = (cam: THREE.Vector3, dt: number): void => {
     tt += dt;
-    // The field impostor's own frustum cull (finishStandSetup registers it with
-    // syncFieldCull in the live path; PT mode drives it directly).
+    // The field impostor's own frustum cull.
     (farImpMesh?.userData.cullUpdate as ((c: THREE.Camera) => void) | undefined)?.(o.camera);
     stand.update(cam, dt);
     syncHole();
-
-    // the live wind direction (render/wind.ts uWindDir, as groundSystem.sway) + TreeGen's
-    // leaf flutter at PT_OAK_FLUTTER (user 12-18: branches AND leaves move)
-    const wd = U.uWindDir.value;
-    mats.wind.update(tt, PT_OAK_STRENGTH_PER_MPS * U.uWindSpeed.value, { direction: (Math.atan2(wd.y, wd.x) * 180) / Math.PI, flutter: PT_OAK_FLUTTER });
-    mats.setSun(U.uKeyDir.value, U.uKeyColor.value, 1);
-    mats.setAmbient(U.uSkyColor.value, U.uGroundColor.value);
+    lightSpecies(matsOf, tt);
   };
-  console.info(`[pt] stand planted: ${sites.count} habitat sites in ${sites.ms.toFixed(0)} ms,`
-    + ` worker grow ${builtAll.map((b) => b.ms.grow.toFixed(0)).join('/')} ms, tris ${built.lods.map((l) => l.woodTris + l.leafTris).join('/')}`);
+  logPlanted(sites, builtAll, layerOf);
   const height = createHeightField(o.seed, o.demBytes ? decodeDem(o.demBytes) : null);
   // FLY CP7 B2: the far-tree terrain irradiance ratio reads a 1024^2 world-space
   // normal field baked in the oakSites worker from the same height field/DEM.
@@ -460,12 +451,10 @@ export async function plantPtStand(o: PlantPtStandOpts): Promise<PlantedPtStand 
   // same crown density and silhouette the eye sees on the switch; user 12-14 pop).
   const bakeLods = (b: typeof built): PtLod[] => [b.lods[Math.min(2, b.lods.length - 1)]!, ...b.lods.slice(1)];
   const rdr = o.renderer as unknown as THREE.WebGLRenderer;
-  console.info(`[pt] impostor bake start (${nVar} tree variants)`);
-  const baked = nVar > 1
-    ? await (await import('./ptImpostorArray')).bakePtImpostorArray(rdr, builtAll.map(bakeLods), built.maps, o.heightM)
-    : await (await import('./ptImpostorBake')).bakePtImpostor(rdr, bakeLods(built), built.maps, o.heightM);
+  console.info(`[pt] impostor bake start (${builtAll.length} tree layers)`);
+  const baked = await (await import('./ptImpostorArray')).bakePtImpostorArray(rdr, arrayVariantsOf(builtAll, bakeLods), o.heightM);
   if (baked) o.owned.push({ dispose: () => baked.dispose() });
-  const layers = baked && 'arrays' in baked ? await variantLayers(baked, o, nVar) : undefined;
+  const layers = baked ? await variantLayers(baked, o, layerOf) : undefined;
   let seated = false;
   try {
     const seatMs = await seatP;
@@ -474,17 +463,14 @@ export async function plantPtStand(o: PlantPtStandOpts): Promise<PlantedPtStand 
   } catch (err) { console.warn(`[pt] worker slope seat failed, main thread seats: ${String(err)}`); }
   // file-pack fallback (bake failed) seats with ITS wood radius: restore the unseated y
   if (!seated) sites.records.set(rawRecords);
-  const pack0 = baked ? ('arrays' in baked ? baked.packs[0] : baked.pack) : undefined;
+  const pack0 = baked?.packs[0];
   const farImp = await mountPtFar(o, (x, z) => height.heightAt(x, z), pack0, sites.records, seated, layers);
   farImpMesh = farImp;
   // FLY CP12-C: near hole follows the active claim radius [meshR-11, meshR-4];
   // the pool owns every tree inside it. Tail also exposes the CP12-C telemetry.
   if (farImpMesh) (farImpMesh.userData as Record<string, unknown>).ptStand = stand;
   syncHole();
-  // user 12-14: the impostor read ~18 % brighter than the L2 mesh it hands off to (measured)
-  const shadeU = (farImp?.material as THREE.ShaderMaterial | undefined)?.uniforms?.uShade;
-  const shadeQ = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('ptImpShade');
-  if (shadeU) shadeU.value = shadeQ !== null && Number.isFinite(Number(shadeQ)) ? Number(shadeQ) : ptTreeImpostorShade();
+  setPtTreeFarLook((farImp?.material as THREE.ShaderMaterial | undefined)?.uniforms, MESH_LEAF_V1.tint);
   // Attach THIS field's impostor API so claimed sites hide their impostor instance
   // (13 field mounts share the name 'impostor.field.h2a'; a name traverse picked a
   // field without the cull API and silently left every claimed impostor visible).

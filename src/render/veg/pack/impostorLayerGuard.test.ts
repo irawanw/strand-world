@@ -72,4 +72,10 @@ describe('forest bug ledger guards', () => {
     expect(bake).toMatch(/sotmAtlasSource\(variant\.seed, variant\.heightM, variant\.leafDensity\)/);
     expect(bake).toMatch(/buildOakPack\(variant\.seed, variant\.heightM, variant\.leafDensity\)/);
   });
+
+  it('12-31: the sun caster really writes crown depth (three drops depth.assign() without toStack())', () => {
+    const src = readFileSync(new URL('./impostorMaterialTsl.ts', import.meta.url), 'utf8');
+    const sun = src.slice(src.indexOf('export function impostorSunMaterial'), src.indexOf('/** Install the per-draw sync'));
+    expect(sun).toMatch(/T\.depth\)\.assign\([^\n]*\.toStack\(\);/);
+  });
 });

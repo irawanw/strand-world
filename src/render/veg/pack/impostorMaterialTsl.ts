@@ -377,7 +377,9 @@ export function impostorSunMaterial(bag: Record<string, THREE.IUniform>): { mate
     const ndZ = zOf(nd);
     const world = instanceWorld(o.add(rd.mul(ndZ.mul(R).sub(fo).div(den))));
     const clip = nn(T.cameraProjectionMatrix).mul(T.cameraViewMatrix).mul(v4(world, 1));
-    nn(T.depth).assign(clip.z.div(clip.w));
+    // three's depth.assign() only BUILDS the write; without toStack() it is dropped and the map keeps the
+    // proxy BOX's depth (user 12-31: every crown stood in its own box's shadow, 7 m too near the sun).
+    (nn(T.depth).assign(clip.z.div(clip.w)) as unknown as { toStack(): void }).toStack();
     return v4(v3(0, 0, 0), 1);
   })() as never;
   const sync = makeSync(bag.uNormalVec3?.value ? { ...bag, uNormal: bag.uAux! } : bag, albedo, normal); // depth source

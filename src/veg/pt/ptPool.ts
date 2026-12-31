@@ -159,12 +159,15 @@ export class PtPool {
     private readonly caps: readonly [number, number, number] = [CAP_L0, CAP_L1, CAP_L2],
     private readonly capacity = Infinity,
     private readonly nearShadowM = NEAR_SHADOW_M,
-    radiusM = 55) {
+    radiusM = 55,
+    /** the sites this pool may claim (one pool per species over the shared records) */
+    owns?: (site: number) => boolean) {
     this.bands = bands;
     this.baseRadiusM = Math.max(0, radiusM);
     this.effRadiusM = this.baseRadiusM;
     const n = sites.length / 6;
     for (let i = 0; i < n; i++) {
+      if (owns && !owns(i)) continue;
       const key = `${Math.floor(sites[i * 6]! / CELL_M)},${Math.floor(sites[i * 6 + 2]! / CELL_M)}`;
       const cell = this.cells.get(key);
       if (cell) cell.push(i); else this.cells.set(key, [i]);

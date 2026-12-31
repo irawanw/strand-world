@@ -36,13 +36,20 @@ const VEC3_LOOK = { shade: 1, tint: [1, 1, 1] as const } as const;
  *  far cam (40 m up, 40-80 m crowns), tree-masked luma vs a no-tree shot, ?ptLv forcing one
  *  level: L0 72.2, L1 71.5, L2 71.3; impostor 0.72 -> 75.7, 0.68 -> 73.2; 0.66 -> ~71.9. */
 export const PT_TREE_IMPOSTOR_SHADE_OLD = 0.66;
-/** user 12-18: the PT tree impostor now relights with the PT leaf mesh's own maths
- *  (render/veg/pack/impostorPtLight.ts), so its albedo needs no correction: 1. The old
- *  shadeTree relight (?ptImpOld=1) keeps PT_TREE_IMPOSTOR_SHADE_OLD. */
-export const PT_TREE_IMPOSTOR_SHADE = 0.56; // user 12-28: meet the mesh half way (imp L 119 vs mesh 61 at u-imp cam)
-export const ptTreeImpostorShade = (): number =>
-  typeof location !== 'undefined' && new URLSearchParams(location.search).get('ptImpOld') === '1'
-    ? PT_TREE_IMPOSTOR_SHADE_OLD : PT_TREE_IMPOSTOR_SHADE;
+/** user 12-18: the PT tree impostor relights with the PT leaf mesh's own maths (impostorPtLight.ts);
+ *  user 12-31: and takes the mesh's sun shadow, crown AO and leaf grade (impostorBlendTsl), so its look
+ *  is the mesh's leafTint and shade 1. The tuned shades (0.56, a row per species) only matched in one
+ *  light: in the shade the far crowns stayed sunlit. ?impOldLight=1 restores them for A/B. */
+const PT_TREE_IMPOSTOR_SHADE_1231 = 0.56;
+const q = (k: string): string | null => typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(k);
+export function setPtTreeFarLook(u: Record<string, { value: unknown }> | undefined,
+  leafTint: readonly [number, number, number], oldShade?: number): void {
+  if (!u?.uShade) return;
+  const forced = Number(q('ptImpShade') ?? NaN), old = q('ptImpOld') === '1';
+  const light = q('impOldLight') !== '1' && q('canopy') !== '0' && !old;
+  u.uShade.value = Number.isFinite(forced) ? forced : old ? PT_TREE_IMPOSTOR_SHADE_OLD : light ? 1 : oldShade ?? PT_TREE_IMPOSTOR_SHADE_1231;
+  if (light) (u.uTint?.value as { set(x: number, y: number, z: number): void } | undefined)?.set(...leafTint);
+}
 
 /** PT ground plants ('ptGround' bake). 1f9bc2d5 set 2 "from the code" (the near leaf draws
  *  texture x tint x 2, the bake drops the x2) and checked it only in flowerlab, whose lights
