@@ -190,13 +190,15 @@ export class HeightV1 {
    * (x, z, cut) only, so a vertex two tiles share still gets one float from
    * both, which is the whole R1/R2 requirement. */
   private macroUnshaped(x: number, z: number, cut: HeightCut): number {
+    const dem = this.dem, w = dem ? dem.weight(x, z) : 0;
+    this.lastDemW = w;
+    // Survey alone (all the ground you walk on): the procedural land would be mixed in at 0.
+    // Its ~20 noise calls were a third of the CPU cost of growing grass on a walk (12-31).
+    // No terraces there either (shapeMacro), so the mountain term it would read is 0.
+    if (dem && w >= 1) { this.lastMountain = 0; return dem.sampleM(x, z, cut) - this.gullyCarveM(dem, x, z); }
     const base = this.macroBase(x, z, cut);
     const proc = base + this.mountainAt(this.lastWarpX, this.lastWarpZ, cut, this.lastC);
-    const dem = this.dem;
-    if (!dem) return proc;
-    const w = dem.weight(x, z);
-    this.lastDemW = w;
-    if (w <= 0) return proc;
+    if (!dem || w <= 0) return proc;
     const real = dem.sampleM(x, z, cut) - this.gullyCarveM(dem, x, z);
     return proc + w * (real - proc);
   }

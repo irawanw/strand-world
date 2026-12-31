@@ -164,10 +164,32 @@ function makeShadowBucket(scene: THREE.Scene, lods: readonly PtLod[], mats: PtMa
   return { wood, leaf };
 }
 
+/** Main-camera draws of a stand before its empty buckets stop drawing a zero-size stand-in tree.
+ *  three builds a material's shaders at its first DRAW: a species first met on a walk froze it
+ *  for 0.5-0.7 s (12-31 dense wood). A few frames, because the shadow cascades take turns. */
+const WARM_DRAWS = 8;
+/** `on` until the stand's buckets were drawn WARM_DRAWS times; finish() is true on that one frame.
+ *  The bounds are a sort key only (never culled): three measured each merged tree at first draw. */
+function warmStand(all: readonly THREE.InstancedMesh[], bounds: THREE.Sphere): { on: boolean; finish(): boolean } {
+  let draws = 0;
+  for (const m of all) {
+    m.geometry.boundingSphere = bounds;
+    m.onAfterRender = () => { draws++; };
+  }
+  return { on: true, finish() {
+    if (!this.on || draws < WARM_DRAWS * all.length) return false;
+    this.on = false;
+    for (const m of all) m.onAfterRender = () => { /* warm */ };
+    return true;
+  } };
+}
+
 /** 12-29 walk hitch: upload only the k live instances (matrices + iFade), not the whole
  *  capacity - 8 full 224 KB buffers per rebuild stalled the WebGPU queue (slowcall.mjs). */
-function setCount(b: { wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh }, k: number): void {
+function setCount(b: { wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh }, live: number, warm = false): void {
+  const k = Math.max(live, warm ? 1 : 0);
   for (const m of [b.wood, b.leaf]) {
+    if (k > live) (m.instanceMatrix.array as Float32Array).fill(0, 0, 16); // the zero-size stand-in
     m.count = k; m.visible = k > 0;
     const fade = m.geometry.getAttribute('iFade') as THREE.InstancedBufferAttribute | undefined;
     for (const [a, w] of [[m.instanceMatrix, 16], [fade, 1]] as const) {
@@ -279,16 +301,17 @@ export function buildPtStand(scene: THREE.Scene, lodsIn: readonly PtLod[] | Read
       cz: camera.position.z + fwd.z * sl.zc, r: sl.r + C0_MARGIN_M, sx: sun.x, sy: sun.y, sz: sun.z,
       treeCy: bsS.center.y, treeR: bsS.radius, behindM: sl.r + REAL_V1.shadow.casterMarginM };
   };
+  const all = [...meshes, ...shadows.flatMap((b) => [b.wood, b.leaf])] as THREE.InstancedMesh[], warm = warmStand(all, bsS);
   function rebuildAll(): void {
     if (ind) {
       const b = sets[0]!.buckets, sh = shadows[0]!;
-      for (let lv = 0; lv < LEVELS; lv++) setCount(b[lv]!, ind.write(lv, (k, v) => pool.writeInto(b, lv, k, takeOf(v))));
-      setCount(sh, ind.write(-1, (k, v) => pool.writeShadowOnly(sh, NEAR_SHADOW_M, takeOf(v), k)));
+      for (let lv = 0; lv < LEVELS; lv++) setCount(b[lv]!, ind.write(lv, (k, v) => pool.writeInto(b, lv, k, takeOf(v))), warm.on);
+      setCount(sh, ind.write(-1, (k, v) => pool.writeShadowOnly(sh, NEAR_SHADOW_M, takeOf(v), k)), warm.on);
       return;
     }
     sets.forEach(({ buckets }, v) => {
-      for (let lv = 0; lv < LEVELS; lv++) setCount(buckets[lv]!, pool.writeInto(buckets, lv, 0, takeOf(v)));
-      setCount(shadows[v]!, pool.writeShadowOnly(shadows[v]!, NEAR_SHADOW_M, takeOf(v)));
+      for (let lv = 0; lv < LEVELS; lv++) setCount(buckets[lv]!, pool.writeInto(buckets, lv, 0, takeOf(v)), warm.on);
+      setCount(shadows[v]!, pool.writeShadowOnly(shadows[v]!, NEAR_SHADOW_M, takeOf(v)), warm.on);
     });
   }
   const countAt = (lv: number): number => sets.reduce((n, b) => n + b.buckets[lv]!.wood.count, 0);
@@ -308,9 +331,9 @@ export function buildPtStand(scene: THREE.Scene, lodsIn: readonly PtLod[] | Read
       frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       // both every frame (was refresh() || advance(): a claim frame skipped the advance,
       // so new claims drew nothing and fades stalled for that frame)
-      const claimed = pool.refresh(camPos);
+      const claimed = pool.refresh(camPos), warmed = warm.finish();
       pool.setShade(c0Fit());
-      if (pool.advance(camPos, dt, heroRadiusM, view) || claimed) rebuildAll();
+      if (pool.advance(camPos, dt, heroRadiusM, view) || claimed || warmed) rebuildAll();
     },
     setFieldApi(api) { pool.setApi(api); },
     nearHole() { return pool.nearHoleM(); },
@@ -319,10 +342,7 @@ export function buildPtStand(scene: THREE.Scene, lodsIn: readonly PtLod[] | Read
       l0: countAt(0), l1: countAt(1), l2: countAt(2) }; },
     dispose() {
       pool.releaseAll();
-      for (const m of [...meshes, ...shadows.flatMap((b) => [b.wood, b.leaf])]) {
-        scene.remove(m);
-        (m as THREE.InstancedMesh).dispose();
-      }
+      for (const m of all) { scene.remove(m); m.dispose(); }
       for (const lod of [...lodsV.flat(), ...(mergedV?.lods ?? [])]) { lod.wood.dispose(); lod.leaf.dispose(); }
       mats.bark.dispose();
       mats.leaf.dispose();

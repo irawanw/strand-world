@@ -18,3 +18,9 @@ export function bindable(v: unknown): unknown {
     return new THREE.Vector3(v[0]!, v[1]!, v[2]!);
   return v;
 }
+
+/** [name, node] of every value node a generated module exports. Built once: walking a module's
+ *  whole export list for every material every frame cost 2 ms of a walk frame (12-31). */
+export function valueNodes(mod: Record<string, unknown>): Array<[string, { value: unknown; isTextureNode?: boolean }]> {
+  return Object.entries(mod).filter(([, n]) => n && typeof n === 'object' && 'value' in n) as never;
+}

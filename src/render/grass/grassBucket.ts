@@ -147,7 +147,7 @@ export class GrassBucketer {
     for (const rec of visible) {
       // WORLD-POC: old grass patches inside the proof square are removed (P2+ replaces them).
       const pm = cfg.patchM;
-      if (!understoryRestored('grass') && pocExcludesArmed((rec.ix + 0.5) * pm, (rec.iz + 0.5) * pm)) continue;
+      if (pocExcludesArmed((rec.ix + 0.5) * pm, (rec.iz + 0.5) * pm) && !understoryRestored('grass')) continue;
       if (rec.noColour) {
         stats.noColour++;
         continue;

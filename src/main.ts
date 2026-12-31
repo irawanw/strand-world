@@ -4,6 +4,7 @@ import { parseConfig } from './core/config';
 import { App } from './app/App';
 import { restoreTypedUrl } from './app/cleanUrl';
 import { loadDem } from './app/loadDem';
+import { attachLoadingScreen } from './app/loading';
 import { installDebug } from './debug/dev';
 import { installHud } from './debug/hud';
 import { applyDetailRings, setGrassBladeMaxM, DETAIL_RINGS } from './config/detailRings';
@@ -46,7 +47,8 @@ applyHorizonRuleFlowers(FORBS_V1.fade.farM, [NEAR_HEAD_V1, NEAR_HEAD_DANDELION_V
 // the DEM: the elevation window must be decoded before any worker pool exists, so
 // the entry point waits once - a ~2 MB same-origin fetch plus an integer decode,
 // ~10 ms locally, well inside the 8 s first-frame budget.
-const dem = await loadDem();
+// The loading bar's worker comes up in the same wait: boot blocks the page right after.
+const [dem] = await Promise.all([loadDem(), attachLoadingScreen(document.body).running]);
 // `App.create` is async because the WebGPU renderer needs `await init()`; the
 // WebGL path just resolves immediately.
 const app = await App.create(config, dem);

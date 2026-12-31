@@ -5,13 +5,16 @@
  * Outputs: the `#loader` element; data-stage and data-pending on it for the tools.
  * Invariants: `finish()` is idempotent and removes the node *synchronously*, so `__STRAND.ready`
  *   never resolves with the overlay on screen (the shot harness photographs the frame right after).
- *   Everything after `finish()` is a no-op. `complete()` always settles, worker or not.
+ *   Everything after `finish()` is a no-op. The page's boot must not start before `running`: a worker
+ *   cannot come up while the page is blocked, and boot blocks it for 13 s (0 % then a jump, 01-01). `complete()` always settles, worker or not.
  * How to change safely: the markup and CSS live in index.html (they paint before the bundle runs);
  *   this file adopts them, or builds bare markup for tests and embeds. No technical words on screen:
  *   what boot waits for goes to data-pending. */
 import { DONE, STAGES } from './loadProgress';
 
 export interface LoadingScreen {
+  /** The bar counts by itself from here on (or cannot, or took too long). Always settles. */
+  readonly running: Promise<void>;
   stage(index: number): void;
   /** Names of the systems boot still waits for (data-pending, never shown). */
   pending(names: readonly string[]): void;
@@ -23,9 +26,11 @@ export interface LoadingScreen {
 const MARKUP = '<div id="loaderText"></div><div id="loaderPct">0.00%</div><canvas id="loaderBar"></canvas>';
 /** Longest wait for the count to 100 %, and the fade (index.html `#loader.out`), ms. */
 const FULL_WAIT_MS = 900, FADE_MS = 450;
+/** Longest the boot waits for the bar's worker, ms. */
+const START_WAIT_MS = 1500;
 
 /** Hand the canvas to its worker; null where the browser cannot (the static 0.00% then stays). */
-function startBar(canvas: HTMLCanvasElement | null, onDrawn: () => void, onFull: () => void): Worker | null {
+function startBar(canvas: HTMLCanvasElement | null, pct: number, onDrawn: () => void, onFull: () => void): Worker | null {
   if (!canvas || typeof Worker === 'undefined' || typeof canvas.transferControlToOffscreen !== 'function') return null;
   const w = canvas.clientWidth, h = canvas.clientHeight, ratio = Math.min(2, devicePixelRatio || 1);
   canvas.width = Math.round(w * ratio);
@@ -33,14 +38,27 @@ function startBar(canvas: HTMLCanvasElement | null, onDrawn: () => void, onFull:
   const worker = new Worker(new URL('./loading.worker.ts', import.meta.url), { type: 'module' });
   worker.onmessage = (e: MessageEvent) => { if (e.data === 'full') onFull(); else onDrawn(); };
   const off = canvas.transferControlToOffscreen();
-  worker.postMessage({ canvas: off, w, h, ratio }, [off]);
+  worker.postMessage({ canvas: off, w, h, ratio, pct, at: performance.timeOrigin + performance.now() }, [off]);
   return worker;
 }
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** Adopt the markup from index.html, or build the same structure under `root`. */
+/** The next painted frame (never in a hidden tab: callers race it with a clock). */
+const painted = (): Promise<void> => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r())); });
+
+const attached = new WeakMap<Element, LoadingScreen>();
+/** The page's one loading screen: main.ts opens it, App drives the same one. */
 export function attachLoadingScreen(root: HTMLElement): LoadingScreen {
+  const el = root.ownerDocument.getElementById('loader');
+  const screen = (el && attached.get(el)) ?? openScreen(root);
+  const now = root.ownerDocument.getElementById('loader');
+  if (now) attached.set(now, screen);
+  return screen;
+}
+
+/** Adopt the markup from index.html, or build the same structure under `root`. */
+function openScreen(root: HTMLElement): LoadingScreen {
   const doc = root.ownerDocument;
   let el = doc.getElementById('loader');
   if (!el) {
@@ -52,8 +70,11 @@ export function attachLoadingScreen(root: HTMLElement): LoadingScreen {
   const box = el, textEl = el.querySelector('#loaderText');
   let closed = false, at = -1, full = (): void => {};
   const isFull = new Promise<void>((r) => { full = r; });
-  const worker = startBar(el.querySelector<HTMLCanvasElement>('#loaderBar'),
-    () => el!.querySelector('#loaderPct')?.remove(), () => full());
+  const pctEl = el.querySelector('#loaderPct');
+  let drawn = (): void => {};
+  const isDrawn = new Promise<void>((r) => { drawn = r; });
+  const worker = startBar(el.querySelector<HTMLCanvasElement>('#loaderBar'), parseFloat(pctEl?.textContent ?? '') || 0,
+    () => { pctEl?.remove(); box.querySelector('#loaderTrack')?.remove(); drawn(); }, () => full());
   const stage = (index: number): void => {
     if (closed || index <= at) return;
     at = index;
@@ -64,6 +85,7 @@ export function attachLoadingScreen(root: HTMLElement): LoadingScreen {
   };
   stage(0);
   return {
+    running: worker ? Promise.race([isDrawn.then(painted), wait(START_WAIT_MS)]) : Promise.resolve(),
     stage,
     pending(names): void { if (!closed) box.dataset.pending = names.join(', '); },
     async complete(): Promise<void> {

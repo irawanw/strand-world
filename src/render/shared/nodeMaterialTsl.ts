@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { Fn, cameraProjectionMatrix, cameraViewMatrix, vec4 } from 'three/tsl';
 import { reliefDyTsl } from '../tsl/groundReliefTsl';
-import { bindable } from './tslUniformValue';
+import { bindable, valueNodes } from './tslUniformValue';
 
 export type Bag = Record<string, { value: unknown }>;
 export type PairModule = Record<string, unknown>;
@@ -51,12 +51,11 @@ export function makeHeadTsl(
   bag: Bag,
   opts: { alphaToCoverage?: boolean; side?: THREE.Side; fragOverride?: Node; groundRelief?: boolean } = {}
 ): HeadTslMaterial {
+  const nodes = valueNodes(pair);
   const sync = (): void => {
-    for (const [key, node] of Object.entries(pair)) {
+    for (const [key, node] of nodes) {
       const src = bag[key];
-      if (!src || !node || typeof node !== 'object') continue;
-      const n = node as { value?: unknown };
-      if ('value' in n && src.value !== undefined) n.value = bindable(src.value);
+      if (src && src.value !== undefined) node.value = bindable(src.value);
     }
   };
   sync();

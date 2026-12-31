@@ -69,6 +69,8 @@ export function rasterPlantOcc(camX: number, camZ: number,
       for (let i = 0; i < t.length / 6; i++) {
         const x = t[i * 6]!, z = t[i * 6 + 2]!;
         const r = baseR * t[i * 6 + 4]!;
+        // a 256 m tile is mostly outside the window: reject before any texel maths
+        if (x + r < ox || z + r < oz || x - r > ox + 2 * OCC_HALF_M || z - r > oz + 2 * OCC_HALF_M) continue;
         // texel-space bounds of this disc, clamped to the window
         const x0 = Math.max(0, Math.floor((x - r - ox) / OCC_TEXEL_M));
         const x1 = Math.min(OCC_TEXELS - 1, Math.ceil((x + r - ox) / OCC_TEXEL_M));
@@ -80,8 +82,9 @@ export function rasterPlantOcc(camX: number, camZ: number,
           const wz = oz + (tz + 0.5) * OCC_TEXEL_M;
           for (let tx = x0; tx <= x1; tx++) {
             const wx = ox + (tx + 0.5) * OCC_TEXEL_M;
-            const d = Math.hypot(wx - x, wz - z);
-            if (d >= r) continue;
+            const d2 = (wx - x) * (wx - x) + (wz - z) * (wz - z);
+            if (d2 >= r * r) continue;
+            const d = Math.sqrt(d2);
             // soft disc: occ = smoothstep(r, 0.6r, d), max-merged
             const tt = Math.min(1, (r - d) / (0.4 * r));
             const v = Math.round(255 * tt * tt * (3 - 2 * tt));

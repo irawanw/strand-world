@@ -182,7 +182,7 @@ export class CellPlanner {
   private keepInstance(rec: Float32Array, o: number, camX: number, camZ: number): boolean {
     const x = rec[o]!, z = rec[o + 1]!;
     // WORLD-POC: old scatter inside the proof square is removed; new pack veg replaces it (P2+).
-    if (!understoryRestored('bush') && pocExcludesArmed(x, z)) return false;
+    if (pocExcludesArmed(x, z) && !understoryRestored('bush')) return false;
     // The pack grove replaces old scatter trees in the disc the spawn sees; pack
     // impostors stand there, so a live tree at the same spot would be a double.
     if (this.opts.name === 'tree' && packGroveExcludes(x, z)) return false;

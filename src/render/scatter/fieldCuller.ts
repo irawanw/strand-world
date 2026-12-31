@@ -14,9 +14,11 @@
 import * as THREE from 'three';
 import { REAL_V1 } from '../../config/realism';
 import { urlParam } from '../../core/urlQuery';
-import { IMPOSTOR_DENSITY, impostorKeepAt } from '../../config/habitat/compositions/oakWoodland';
+import { IMPOSTOR_DENSITY } from '../../config/habitat/compositions/oakWoodland';
 import { I } from '../shared/instLayout';
 import { subAdd, subOn } from '../../debug/subTimer';
+import { CellTable, LivePack, cellKey, type Cell, type DensityRow } from './fieldCells';
+export { cellKey, type Cell, type DensityRow } from './fieldCells';
 
 /** Same fixed cell side as fieldForestSetup's chunkRecords (kept local: that
  * module imports this culler; a back-import would cycle). */
@@ -29,11 +31,6 @@ function sameFraming(sig: Float64Array, cam: THREE.Camera): boolean {
   for (let i = 0; i < 16; i++) if (sig[i] !== m[i] || sig[16 + i] !== pe[i]) return false;
   return true;
 }
-/** F1.3: numeric cell key (was a `${ix},${iz}` string built per lookup per frame).
- *  Exact while |ix|,|iz| < 32768 (cells are 64 m; the world is ~±8 km). */
-export const cellKey = (ix: number, iz: number): number => (ix + 32768) * 65536 + (iz + 32768);
-
-
 /** Cull reuse (user 12-29 walk fps): the padded frustum widens tan(half-fov) by CULL_PAD on
  *  both axes; a cull is reused while the eye stays within CULL_MOVE_M of where it was taken,
  *  the view turned less than the pad's angular margin, and the projection is unchanged.
@@ -77,30 +74,10 @@ function reuseStill(r: Reuse, cam: THREE.Camera): boolean {
 /** ?prof=1 proof of the reuse: cells the REAL frustum touches (inside the far skip) that the
  *  reused cull did not pack. Must stay 0, or a tree could pop in at the screen edge. */
 const _mf = new THREE.Frustum(), _mm = new THREE.Matrix4();
-function missingCells(cam: THREE.Camera, supers: ReadonlyArray<{ box: THREE.Box3; members: number[] }>,
-  cells: readonly Cell[], mark: Int32Array, gen: number, cellCx: Float32Array, cellCz: Float32Array): number {
+function missingCells(cam: THREE.Camera, table: CellTable): number {
   _mf.setFromProjectionMatrix(_mm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-  const far = (cam as THREE.PerspectiveCamera).far ?? Infinity, f2 = far * far;
-  let miss = 0;
-  for (const sup of supers) {
-    if (!_mf.intersectsBox(sup.box)) continue;
-    for (const ci of sup.members) {
-      const dx = cellCx[ci]! - cam.position.x, dz = cellCz[ci]! - cam.position.z;
-      if (dx * dx + dz * dz <= f2 && mark[ci] !== gen && _mf.intersectsBox(cells[ci]!.box)) miss++;
-    }
-  }
-  return miss;
-}
-
-export interface Cell { ix: number; iz: number; start: number; count: number; box: THREE.Box3 }
-
-/** The keep(d) knobs any species' density row carries (IMPOSTOR_DENSITY fits). */
-export interface DensityRow {
-  readonly fullM: number; readonly edgeM: number; readonly vistaM: number;
-  readonly midKeep: number; readonly beyondKeep: number;
-  readonly bucketM: number; readonly scaleCap: number;
-  /** a species' own keep(d) (PT.10b ground fill); absent = the oak impostorKeepAt */
-  readonly keep?: (dM: number) => number;
+  const far = (cam as THREE.PerspectiveCamera).far ?? Infinity;
+  return table.missing(_mf, cam.position.x, cam.position.z, far * far);
 }
 
 /** FAR SHADE: same dynamic-import reason as S1. Record layout (x, ground y, z, yaw, scale,
@@ -149,101 +126,8 @@ function armFarShade(imp: THREE.Mesh, baseO: Float32Array, baseY: Float32Array,
     void import('../shadow/vistaShadeBake').then((m) => m.installVistaShade(imp, data, heightAt, splat));
 }
 
-interface PackArrays {
-  cells: Cell[]; sorted: Int32Array;
-  baseO: Float32Array; baseY: Float32Array; baseS: Float32Array; baseL: Float32Array | null;
-  liveO: Float32Array; liveY: Float32Array; liveS: Float32Array; liveL: Float32Array | null;
-  liveK: Float32Array; keepByTree: Float32Array; liveIndex: Int32Array;
-  /** ids written by the last pack (reset to -1 before the next - no 953k fill) */
-  packedIds: number[];
-}
-
-/** PT.8h pack (H1): copy each visible cell's hash-sorted PREFIX into the live
- * prefix - keep(camera distance to the cell centre) of its instances, survivors
- * scaled by sqrt(1/keep) clamped (canopy compensation). Ids outside the prefix
- * get liveIndex -1 via the previous pack's written-id list (no full fill).
- * Returns the drawn instance count. */
-function packCells(a: PackArrays, list: readonly number[], ex: number, ez: number,
-  cellCx: Float32Array, cellCz: Float32Array, density: DensityRow = IMPOSTOR_DENSITY): number {
-  for (const id of a.packedIds) a.liveIndex[id] = -1;
-  a.packedIds.length = 0;
-  let dst = 0;
-  for (const ci of list) {
-    const c = a.cells[ci]!, s = c.start;
-    const d = Math.hypot(cellCx[ci]! - ex, cellCz[ci]! - ez);
-    const keep = density.keep ? density.keep(d) : impostorKeepAt(d);
-    const nDraw = keep >= 1 ? c.count : Math.max(1, Math.ceil(c.count * keep));
-    const comp = keep < 1 ? Math.min(density.scaleCap, Math.sqrt(1 / keep)) : 1;
-    a.liveO.set(a.baseO.subarray(s * 3, (s + nDraw) * 3), dst * 3);
-    a.liveY.set(a.baseY.subarray(s, s + nDraw), dst);
-    if (comp === 1) a.liveS.set(a.baseS.subarray(s, s + nDraw), dst);
-    else for (let k = 0; k < nDraw; k++) a.liveS[dst + k] = a.baseS[s + k]! * comp;
-    if (a.liveL && a.baseL) a.liveL.set(a.baseL.subarray(s, s + nDraw), dst);
-    for (let k = 0; k < nDraw; k++) {
-      const id = a.sorted[s + k]!;
-      a.packedIds.push(id); a.liveK[dst + k] = a.keepByTree[id]!; a.liveIndex[id] = dst + k;
-    }
-    dst += nDraw;
-  }
-  return dst;
-}
-
-/** PT.8h H3: 512 m super-cells (8x8 cells) + per-cell centres, built once. */
-function buildSupers(cells: readonly Cell[], cellCx: Float32Array, cellCz: Float32Array):
-  Array<{ box: THREE.Box3; members: number[] }> {
-  const supers: Array<{ box: THREE.Box3; members: number[] }> = [];
-  const supByKey = new Map<number, number>();
-  cells.forEach((c, ci) => {
-    cellCx[ci] = (c.box.min.x + c.box.max.x) / 2;
-    cellCz[ci] = (c.box.min.z + c.box.max.z) / 2;
-    const sk = (Math.floor(c.ix / 8) + 32768) * 65536 + (Math.floor(c.iz / 8) + 32768);
-    let si = supByKey.get(sk);
-    if (si === undefined) { si = supers.length; supByKey.set(sk, si); supers.push({ box: c.box.clone(), members: [] }); }
-    else supers[si]!.box.union(c.box);
-    supers[si]!.members.push(ci);
-  });
-  return supers;
-}
-
-/** PT.8h H1/H3: fill `list` with the visible cells (+1-cell margin) via super-cell
- * pre-test, generation-stamped marks, and a far-plane skip - no Set churn. */
-function collectVisible(frustum: THREE.Frustum, supers: ReadonlyArray<{ box: THREE.Box3; members: number[] }>,
-  cells: readonly Cell[], byKey: ReadonlyMap<number, number>, mark: Int32Array, gen: number,
-  list: number[], ex: number, ez: number, far2: number, cellCx: Float32Array, cellCz: Float32Array): void {
-  list.length = 0;
-  for (const sup of supers) {
-    if (!frustum.intersectsBox(sup.box)) continue;
-    for (const ci of sup.members) {
-      if (mark[ci] === gen) continue;
-      const dcx = cellCx[ci]! - ex, dcz = cellCz[ci]! - ez;
-      if (dcx * dcx + dcz * dcz > far2) continue;
-      if (frustum.intersectsBox(cells[ci]!.box)) { mark[ci] = gen; list.push(ci); }
-    }
-  }
-  const seenN = list.length;
-  for (let k = 0; k < seenN; k++) {
-    const c = cells[list[k]!]!;
-    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-      const j = byKey.get(cellKey(c.ix + dx, c.iz + dz));
-      if (j !== undefined && mark[j] !== gen) { mark[j] = gen; list.push(j); }
-    }
-  }
-}
-
 /** H2b: install the set-change culler on the field mesh. `base` is the immutable sorted
  *  copy of the instance attributes; the live arrays are a compacted prefix of it. */
-/** PT.8h H1 repack key: checksum over (cell, distance bucket) in list order -
- * allocation-free compare instead of a Set scan per cull. */
-function bucketChecksum(list: readonly number[], cellCx: Float32Array, cellCz: Float32Array,
-  ex: number, ez: number, density: DensityRow = IMPOSTOR_DENSITY): number {
-  let sig = list.length;
-  for (const ci of list) {
-    const b = Math.floor(Math.hypot(cellCx[ci]! - ex, cellCz[ci]! - ez) / density.bucketM);
-    sig = (Math.imul(sig, 31) + Math.imul(ci + 1, 7) + b) | 0;
-  }
-  return sig;
-}
-
 export function installFieldCuller(imp: THREE.Mesh, cells: Cell[], byKey: Map<number, number>,
   nRec: number, records: Float32Array, sorted: Int32Array, crownR: readonly number[],
   heightAt: (x: number, z: number) => number,
@@ -274,27 +158,12 @@ export function installFieldCuller(imp: THREE.Mesh, cells: Cell[], byKey: Map<nu
   // camera yields the identical frustum and visible set, so the rebuild below is skipped.
   const camSig = new Float64Array(32); let camSigValid = false; // f64: three's elements are doubles
   let visibleCells = cells.length, drawn = nRec;
-  // H2c: signed keeps and the tree-id -> live-instance map. The pool writes keeps by tree
-  // id; a cell repack rebuilds the map so the keep always reaches the right instance.
-  const keepByTree = new Float32Array(nRec).fill(1);
-  const liveIndex = new Int32Array(nRec).fill(-1);
-  const packedIds: number[] = [];
-  // PT.8h H1/H3: cell centres, 512 m super-cells, generation-stamped marks.
-  const cellCx = new Float32Array(cells.length), cellCz = new Float32Array(cells.length);
-  const supers = buildSupers(cells, cellCx, cellCz);
-  const mark = new Int32Array(cells.length);
-  let gen = 0;
-  const visList: number[] = [];
-
-  const packArrays: PackArrays = { cells, sorted, baseO, baseY, baseS, baseL,
-    liveO, liveY, liveS, liveL, liveK, keepByTree, liveIndex, packedIds };
+  // H2c: the pool writes signed keeps by tree id; the pack routes them to the right instance.
+  const table = new CellTable(cells, byKey);
+  const pack = new LivePack(cells, sorted, { o: baseO, y: baseY, s: baseS, l: baseL },
+    { o: liveO, y: liveY, s: liveS, l: liveL, k: liveK });
   const restoreAll = (): void => {
-    liveO.set(baseO); liveY.set(baseY); liveS.set(baseS); if (liveL && baseL) liveL.set(baseL);
-    packedIds.length = 0;
-    for (let k = 0; k < nRec; k++) {
-      liveIndex[sorted[k]!] = k; liveK[k] = keepByTree[sorted[k]!]!;
-      packedIds.push(sorted[k]!);
-    }
+    pack.all();
     for (const a of [aO, aY, aS, aK]) { a.clearUpdateRanges(); a.needsUpdate = true; }
     if (aL) { aL.clearUpdateRanges(); aL.needsUpdate = true; }
     geo.instanceCount = nRec; drawn = nRec; visibleCells = cells.length;
@@ -303,7 +172,7 @@ export function installFieldCuller(imp: THREE.Mesh, cells: Cell[], byKey: Map<nu
   // whole nRec arrays - 23 MB at 953k). three clears ranges after upload, so
   // each pack just sets its range; setKeep accumulates single ranges.
   const packVisible = (list: readonly number[], ex: number, ez: number): void => {
-    const dst = packCells(packArrays, list, ex, ez, cellCx, cellCz, density);
+    const dst = pack.pack(list, table, ex, ez, density);
     for (const a of [aO, aY, aS, aK]) { a.clearUpdateRanges(); a.addUpdateRange(0, dst * a.itemSize); a.needsUpdate = true; }
     if (aL) { aL.clearUpdateRanges(); aL.addUpdateRange(0, dst); aL.needsUpdate = true; }
     geo.instanceCount = dst; drawn = dst; visibleCells = list.length;
@@ -315,15 +184,14 @@ export function installFieldCuller(imp: THREE.Mesh, cells: Cell[], byKey: Map<nu
     cam.updateMatrixWorld();
     if (camSigValid && sameFraming(camSig, cam)) return; // standing still: same frustum, same set
     camSig.set(cam.matrixWorld.elements); camSig.set(cam.projectionMatrix.elements, 16); camSigValid = true;
-    if (reuseOrPad(reuse, cam, frustum, () => missingCells(cam, supers, cells, mark, gen, cellCx, cellCz))) return;
+    if (reuseOrPad(reuse, cam, frustum, () => missingCells(cam, table))) return;
     const t0 = performance.now();
     const ex = cam.position.x, ez = cam.position.z;
     const far = (cam as THREE.PerspectiveCamera).far ?? Infinity;
-    gen++;
-    collectVisible(frustum, supers, cells, byKey, mark, gen, visList, ex, ez, (far + 192) * (far + 192), cellCx, cellCz);
+    const visList = table.collect(frustum, ex, ez, (far + 192) * (far + 192));
     // PT.8h H1: repack key = checksum over (ci, distBucket) - allocation-free
     // compare instead of a Set scan; buckets quantise keep(d) to 250 m steps.
-    const sig = bucketChecksum(visList, cellCx, cellCz, ex, ez);
+    const sig = table.checksum(ex, ez, IMPOSTOR_DENSITY.bucketM);
     if (prevValid && sig === prevSig) { lastCullMs = performance.now() - t0; return; }
     prevSig = sig; prevValid = true;
     packVisible(visList, ex, ez); if (subOn) subAdd('cull.repack', 1);
@@ -339,12 +207,12 @@ export function installFieldCuller(imp: THREE.Mesh, cells: Cell[], byKey: Map<nu
   (window as unknown as { __FIELDCULL?: unknown }).__FIELDCULL = imp.userData.cullStats;
   // H2c pool surface: id-based records/nearest keeps and signed impostor keeps.
   // H3b ownership diagnostics (no shader change): keep and culled-instance presence by tree id.
-  imp.userData.getKeep = (id: number): number => keepByTree[id]!;
-  imp.userData.hasInstance = (id: number): boolean => liveIndex[id]! >= 0;
+  imp.userData.getKeep = (id: number): number => pack.keepOf(id);
+  imp.userData.hasInstance = (id: number): boolean => pack.indexOf(id) >= 0;
   imp.userData.setKeep = (id: number, keep: number): void => {
-    if (keepByTree[id] === keep) return; // no 708 KB keep-buffer upload for settled trees
-    keepByTree[id] = keep;
-    const li = liveIndex[id]!;
+    if (pack.keepOf(id) === keep) return; // no 708 KB keep-buffer upload for settled trees
+    pack.setKeep(id, keep);
+    const li = pack.indexOf(id);
     // PT.8h H2: accumulate a one-instance range (three clears ranges after the
     // upload; several setKeeps in a frame merge into few ranges).
     if (li >= 0) { liveK[li] = keep; aK.addUpdateRange(li, 1); aK.needsUpdate = true; }

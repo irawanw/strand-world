@@ -82,6 +82,7 @@ export class TerrainSystem implements System {
   private fineHost: NodeEntry | null = null;
   private readonly cpuHeight;
   private readonly keep = new Set<string>();
+  private readonly keepKeys: string[] = []; // the out + frontier keys `keep` was built from
   private readonly partIndex = new Set<string>();
   private readonly out: LodNode[] = [];
   private readonly frontier: LodNode[] = [];
@@ -210,14 +211,19 @@ export class TerrainSystem implements System {
   /** out + frontier (requested, off-view included: the column the camera
    * stands in must refine) + every ancestor of both. */
   private buildKeepSet(): void {
-    const keep = this.keep;
-    keep.clear();
-    for (const n of this.out) keep.add(nodeKey(n));
+    const keep = this.keep, keys = this.keepKeys;
+    let same = keys.length === this.out.length + this.frontier.length, i = 0;
+    for (const n of this.out) { const k = nodeKey(n); if (keys[i] !== k) { keys[i] = k; same = false; } i++; }
     for (const n of this.frontier) {
       const key = nodeKey(n);
-      keep.add(key);
+      if (keys[i] !== key) { keys[i] = key; same = false; }
+      i++;
       if (!this.store.nodes.has(key)) this.store.spawn(key, n, this.frame);
     }
+    if (same) return; // the same nodes as last frame: so are their ancestors
+    keys.length = i;
+    keep.clear();
+    for (const k of keys) keep.add(k);
     for (const key of [...keep]) {
       for (let p = parentKey(key); p !== null; p = parentKey(p)) keep.add(p);
     }

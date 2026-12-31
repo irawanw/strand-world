@@ -4,6 +4,7 @@
  * (clip-space (0,0,2,1)) and clip output via vertexNode, not local positionNode.
  */
 import * as THREE from 'three';
+import { valueNodes } from '../shared/tslUniformValue';
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { Fn, If, attribute, bool, cameraProjectionMatrix, cameraViewMatrix, clamp, float, floor, max, mix, mod,
   normalize, positionGeometry, select, smoothstep, sqrt, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
@@ -145,13 +146,16 @@ function bindable(v: unknown): unknown {
   return v;
 }
 function usable(v: unknown): boolean { return v !== undefined && v !== null; }
+const nodesOf = new Map<object, ReturnType<typeof valueNodes>>();
 function copyLive(): void {
-  for (const [mod, bag] of liveBags)
-    for (const [name, node] of Object.entries(mod)) {
+  for (const [mod, bag] of liveBags) {
+    let nodes = nodesOf.get(mod);
+    if (!nodes) { nodes = valueNodes(mod); nodesOf.set(mod, nodes); }
+    for (const [name, node] of nodes) {
       const src = bag[name];
-      if (src && usable(src.value) && node && typeof node === 'object' && 'value' in node)
-        (node as { value: unknown }).value = bindable(src.value);
+      if (src && usable(src.value)) node.value = bindable(src.value);
     }
+  }
   const first = liveBags[0];
   if (first) bindFragUniforms(first[1]);
 }

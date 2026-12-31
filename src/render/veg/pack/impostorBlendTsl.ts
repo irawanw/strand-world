@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import * as T from 'three/tsl';
 import * as MATH from './impostorTslMath';
-import { bindable } from '../../shared/tslUniformValue';
+import { bindable, valueNodes } from '../../shared/tslUniformValue';
 import * as LIGHT from '../../shared/impostorLightTsl';
 import type { AtlasArrays } from './atlasArray';
 import { addCrownUniforms } from './impostorMaterialTsl';
@@ -413,12 +413,10 @@ function makeSync(bag: Record<string, THREE.IUniform>, pu: PackU): () => void {
     (pu.uCovB as never as { value: THREE.Vector4 }).value.set(t(4), t(5), t(6), t(7));
   };
   writePack();
+  const lights = valueNodes(LIGHT as unknown as Record<string, unknown>);
   return () => {
     writePack();
-    for (const [name, node] of Object.entries(LIGHT)) {
-      const c = node as { value?: unknown };
-      if (typeof c === 'object' && c && 'value' in c && bag[name]?.value !== undefined) c.value = bindable(bag[name]!.value);
-    }
+    for (const [name, c] of lights) if (bag[name]?.value !== undefined) c.value = bindable(bag[name]!.value);
   };
 }
 

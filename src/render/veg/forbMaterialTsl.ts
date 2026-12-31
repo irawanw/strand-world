@@ -20,26 +20,22 @@ import * as VERT from '../../shaders/forb.vert.glsl?tsl&variant=base';
 import * as FRAG from '../../shaders/forb.frag.glsl?tsl&variant=base';
 import { createForbMaterial } from './forbMaterial';
 import { bayer4 } from '../shared/ditherTsl';
-import { bindable } from '../shared/tslUniformValue';
+import { bindable, valueNodes } from '../shared/tslUniformValue';
 
 type Bag = Record<string, { value: unknown }>;
 
 /** The generated modules each own their uniform nodes; both must be fed. */
-const modules = [VERT, FRAG] as unknown as Array<Record<string, unknown>>;
+const nodes = [VERT, FRAG].flatMap((m) => valueNodes(m as unknown as Record<string, unknown>));
 let liveBag: Bag | null = null;
 
 /** TSL nodes take numbers, vectors and textures, never THREE.Color/arrays. */
 /** Copy the shared bag into every generated uniform/texture node. */
 function copyLive(): void {
   if (!liveBag) return;
-  for (const mod of modules) {
-    for (const [name, node] of Object.entries(mod)) {
-      const src = liveBag[name];
-      if (!src || !node || typeof node !== 'object') continue;
-      const n = node as { value?: unknown; isTextureNode?: boolean };
-      if (n.isTextureNode === true && src.value != null) n.value = bindable(src.value);
-      else if ('value' in n && src.value !== undefined) n.value = bindable(src.value);
-    }
+  for (const [name, n] of nodes) {
+    const src = liveBag[name];
+    if (!src) continue;
+    if (n.isTextureNode === true ? src.value != null : src.value !== undefined) n.value = bindable(src.value);
   }
 }
 

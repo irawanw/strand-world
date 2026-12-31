@@ -54,6 +54,8 @@ import { realKilled } from '../shared/realDefines'; // RL2.11c `?rk=FORB` (realD
 
 import type { ForbInfo } from './forbDump';
 
+const WARM_DRAWS = 8;
+
 export class ForbSystem implements System {
   readonly name = 'forb';
   private readonly cfg = FORBS_V1;
@@ -78,6 +80,9 @@ export class ForbSystem implements System {
   private drawn = 0;
   /** Distance (m) of the first cell the instance cap cut, Infinity when nothing was cut. */
   private capD = Infinity;
+  /** WebGPU: main-camera draws so far. Until WARM_DRAWS the field draws one zero-size plant when it
+   * holds none: its shader is built at the first draw, a 0.6 s freeze when met on a walk (12-31). */
+  private draws = 0;
   /** The far-fade end actually used: cfg.fade.farM, pulled in when the cap binds. */
   private farEff: number = FORBS_V1.fade.farM;
   private readonly spHist: [number, number, number] = [0, 0, 0];
@@ -135,6 +140,7 @@ export class ForbSystem implements System {
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     this.group.add(this.mesh);
+    if (backend === 'webgpu') this.mesh.onAfterRender = () => { this.draws++; };
     this.mat.uniforms.uMinY!.value = WATER_V1.seaLevelM + WATER_V1.shore.vegFootM;
     U.uForbMask.value = this.mask.texture;
   }
@@ -189,9 +195,19 @@ export class ForbSystem implements System {
       this.lastCamZ = camZ;
       this.rebuild(camX, camZ);
     }
+    if (this.backend === 'webgpu' && this.draws <= WARM_DRAWS) this.warm();
     this.capFade(dt);
     this.telemetry(camX, camZ, groundY);
     if (this.backend === 'webgpu') syncForbTsl();
+  }
+
+  private warm(): void {
+    const on = this.draws < WARM_DRAWS;
+    if (on) this.mesh.visible = true;
+    if (this.drawn > 0) return;
+    this.template.iSize.fill(0, 0, 4);
+    touchForbInstances(this.template.bgeo);
+    this.template.bgeo.instanceCount = on ? 1 : 0;
   }
 
   /** AGL dissolve: flowers are the walking layer, but a hard gate pops the

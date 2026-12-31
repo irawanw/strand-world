@@ -1,34 +1,46 @@
 /* loadProgress.ts - the loading screen's percentage and how it is drawn.
  * Purpose: boot is four stages of very different length and most of them report nothing, so the
- *   bar estimates: it glides through a stage at that stage's usual pace, never reaches the stage's
- *   end by itself, and moves on when the stage really finishes.
+ *   bar estimates: it runs through a stage at that stage's usual pace, slows down before the stage's
+ *   end and never reaches it by itself, and moves on when the stage really finishes.
  * Inputs: the stage index (loading.ts), seconds, a 2D canvas. Outputs: percent 0..100, the picture.
  * Invariants: percent never goes down; 100 only after stage DONE.
- * How to change safely: STAGES is measured on the 3060 (12-31: first frame 18 s, land 22 s,
- *   forest 46 s, end 49 s); re-measure when the boot order changes. Runs in a worker and on the page. */
+ * How to change safely: STAGES is measured on the 3060 (01-01: first frame 15-17 s, land 17-19 s,
+ *   forest 45-51 s, end 48-52 s), endPct in step with the clock so the count is even; re-measure when the boot
+ *   order changes. index.html counts stage 0 itself until the worker draws (data-end, data-s). */
 
 /** What the player reads, where the stage ends on the bar (%), its usual length (s). */
 export const STAGES = [
-  { text: 'Loading terrain', endPct: 38, usualS: 16 },
-  { text: 'Shaping the hills', endPct: 48, usualS: 4 },
-  { text: 'Growing the forest', endPct: 93, usualS: 23 },
-  { text: 'Almost ready', endPct: 99, usualS: 4 }
+  { text: 'Loading terrain', endPct: 28, usualS: 15 },
+  { text: 'Shaping the hills', endPct: 33, usualS: 3 },
+  { text: 'Growing the forest', endPct: 96, usualS: 28 },
+  { text: 'Almost ready', endPct: 99, usualS: 2 }
 ] as const;
 /** The stage index that means "finished". */
 export const DONE = STAGES.length;
 
+/** Fastest catch-up when a stage ends early, percent per second: a bar that runs, not one that leaps. */
+const CATCH_UP = 14;
+
 export interface Progress { pct: number; stage: number; inStageS: number; fromPct: number }
 
-export function newProgress(): Progress { return { pct: 0, stage: 0, inStageS: 0, fromPct: 0 }; }
+/** `pct`: what index.html already shows (still in stage 0). */
+export function newProgress(pct = 0): Progress {
+  const s = STAGES[0];
+  return { pct, stage: 0, inStageS: Math.min(1, pct / s.endPct) * s.usualS, fromPct: 0 };
+}
+
+/** Share of a stage after `u` of its usual time: even for 80 %, then ever slower towards 1. */
+function share(u: number): number { return u < 0.8 ? u : 0.8 + 0.2 * (1 - Math.exp((0.8 - u) / 0.2)); }
 
 /** Advance by dt seconds toward what `stage` allows. */
 export function stepProgress(p: Progress, stage: number, dt: number): void {
   if (stage > p.stage) { p.stage = stage; p.inStageS = 0; p.fromPct = STAGES[stage - 1]!.endPct; }
   p.inStageS += dt;
   const s = STAGES[p.stage];
-  const goal = s ? p.fromPct + (s.endPct - p.fromPct) * (1 - Math.exp(-1.6 * p.inStageS / s.usualS)) : 100;
+  const goal = s ? p.fromPct + (s.endPct - p.fromPct) * share(p.inStageS / s.usualS) : 100;
   // catch up smoothly after a stage ends early; the last stretch to 100 is quick
-  const next = p.pct + (goal - p.pct) * (1 - Math.exp(-dt * (s ? 2.5 : 12)));
+  const step = (goal - p.pct) * (1 - Math.exp(-dt * (s ? 4 : 12)));
+  const next = p.pct + (s ? Math.min(step, CATCH_UP * dt) : step);
   p.pct = Math.max(p.pct, !s && next > 99.95 ? 100 : next);
 }
 

@@ -76,7 +76,7 @@ export const cellKey = (cx: number, cz: number): number => (cx + 32768) * 65536 
 function plantsAtOwnSpot(plants: ForbPlant[], x0: number, z0: number): ForbPlant[] {
   return plants.filter((p) => {
     // WORLD-POC: old flowers inside the proof square are removed (P2+ replaces them).
-    if (!understoryRestored('forb') && pocExcludesArmed(x0 + p.x, z0 + p.z)) return false;
+    if (pocExcludesArmed(x0 + p.x, z0 + p.z) && !understoryRestored('forb')) return false;
     if (!habitatKeepsPlant(p.jit, x0 + p.x, z0 + p.z)) return false;
     const m = habitatTrailForbMul(x0 + p.x, z0 + p.z);
     return m >= 1 || (p.jit + 1) * 0.5 <= m;

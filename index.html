@@ -44,6 +44,10 @@
       transform: translateX(-50%); }
     #loaderText { position: absolute; left: 0; bottom: 20px; }
     #loaderPct { position: absolute; right: 0; bottom: 14px; font-size: 34px; font-weight: 300; line-height: 1; }
+    #loaderTrack { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; border-radius: 3px;
+      background: rgba(255, 255, 255, 0.22); }
+    #loaderTrack i { display: block; width: 0; height: 6px; border-radius: 3px; background: #f2b632; }
+    #loaderPct { font-variant-numeric: tabular-nums; }
     #loaderBar { position: absolute; inset: 0; width: 100%; height: 100%; }
     @keyframes loaderDrift { from { transform: scale(1.08); } to { transform: scale(1); } }
     @media (prefers-reduced-motion: reduce) { #loaderScene { animation: none; } }
@@ -58,10 +62,26 @@
     <div id="loaderTitle">STRAND</div>
     <div id="loaderFoot">
       <div id="loaderText">Loading terrain</div>
-      <div id="loaderPct">0.00%</div>
+      <div id="loaderPct" data-end="28" data-s="15">0.00%</div>
+      <div id="loaderTrack"><i></i></div>
       <canvas id="loaderBar"></canvas>
     </div>
   </div>
+  <script>
+    // Counts from the first paint, while the game's code downloads; the bar's worker goes on from
+    // this number and removes it (app/loading.ts). Pace = app/loadProgress.ts stage 0.
+    (function () {
+      var pct = document.getElementById('loaderPct'), fill = document.querySelector('#loaderTrack i'), t0 = 0;
+      requestAnimationFrame(function tick(t) {
+        if (!pct.isConnected) return;
+        t0 = t0 || t;
+        var v = pct.dataset.end * Math.min(0.8, (t - t0) / 1000 / pct.dataset.s);
+        pct.textContent = v.toFixed(2) + '%';
+        fill.style.width = v + '%';
+        requestAnimationFrame(tick);
+      });
+    })();
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

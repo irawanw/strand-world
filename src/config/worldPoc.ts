@@ -39,9 +39,8 @@ export function pocOn(): boolean {
  *  Old scatter TREES inside this disc are rejected so the pack impostors have no doubles.
  *  Understory (grass/forbs/bushes) is untouched — real mode keeps the live ground cover. */
 export function packGroveExcludes(x: number, z: number): boolean {
-  if (!realMode()) return false;
   const dx = x + 1828, dz = z + 4014;
-  return dx * dx + dz * dz < 420 * 420;
+  return dx * dx + dz * dz < 420 * 420 && realMode();
 }
 
 /** True if the old veg instance at world (x,z) sits inside the POC square and must be removed.
