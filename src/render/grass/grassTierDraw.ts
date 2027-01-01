@@ -31,11 +31,12 @@
  *   the bucket sizes powers of two plus the exact tier size last (`bucketSizes`
  *   is exported and unit-tested): push() maps a slot count to the smallest
  *   bucket that fits, so a re-ordered list would silently over-submit. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 /** Instance record: 15 floats, in the order the vertex shader reads them. */
 export const REC = 15;
 /** ?gRanged=0: the old full-buffer instance upload (A/B). */
-const RANGED = typeof location === 'undefined' || new URLSearchParams(location.search).get('gRanged') !== '0';
+const RANGED = typeof location === 'undefined' || new URLSearchParams(pageSearch()).get('gRanged') !== '0';
 const I_ORIGIN = 0; // vec2 world XZ of the patch corner
 const I_IDX = 2; // vec2 corner / patchM: the hash's integer input
 const I_BLOCK = 4; // vec4 atlas A block origin, atlas B's (the same block here)

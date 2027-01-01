@@ -51,7 +51,7 @@ fn compact(@builtin(global_invocation_id) gid: vec3u) {
       let lq = textureLoad(rayLim, q, 0).y;
       let skyChange = (l >= 1e8) != (lq >= 1e8);
       let depthChange = l < 1e8 && lq < 1e8 && abs(l - lq) > 0.1 * max(l, lq);
-      if (abs(a - aq) > EDGE_ALPHA || skyChange || depthChange) { isEdge = true; }
+      if (abs(a - aq) > EDGE_ALPHA || ((skyChange || depthChange) && max(a, aq) > 0.05)) { isEdge = true; }
     }
   }
   if (isEdge) {

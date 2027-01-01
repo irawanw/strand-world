@@ -29,6 +29,7 @@
  * to cross into a worker: the forb bake, the near tiles and the far patch atlas
  * are all main-thread work (verified at the call sites, and by the census in
  * window.__HAB.stats() on the 3060). */
+import { pageSearch } from '../core/pageSearch';
 import { DEFAULTS } from '../core/config';
 import { smoothstep } from '../core/math';
 import { MATERIALS_V1 } from './materials';
@@ -194,11 +195,11 @@ export function habitatLabTrail(): TrailShape | null {
 let labSeed = DEFAULTS.seed;
 
 if (typeof window !== 'undefined' && typeof window.location?.search === 'string') {
-  const lq = labQueryFrom(window.location.search);
+  const lq = labQueryFrom(pageSearch());
   armHabitatLab(lq.on, lq.name);
   // `labSeedFrom`, not `Number(q.get('seed'))`: the absent case is the common one and
   // `Number(null)` is 0, which silently seeded the lab at 0.
-  labSeed = labSeedFrom(window.location.search, DEFAULTS.seed);
+  labSeed = labSeedFrom(pageSearch(), DEFAULTS.seed);
 }
 
 /* ---- the worn path's answer at one ground point (docs/G13_HABITAT.md 4 H2) ----

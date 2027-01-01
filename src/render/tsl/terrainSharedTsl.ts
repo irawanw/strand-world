@@ -117,6 +117,10 @@ interface UniformNodes {
   lushColour: Vec3U;
   strawColour: Vec3U;
   splatFloor: FloatU;
+  /** the place (render/terrain/placeLook.ts): height-band scale, slope shift (deg), bedded rock 0/1 */
+  place: Vec4U;
+  /** its rock: scan slice, mean height, spread, mean luminance */
+  placeRock: Vec4U;
   field: TextureNode;
   matAlbedo: TextureNode;
   matDetail: TextureNode;
@@ -171,6 +175,8 @@ function makeUniformNodes(): UniformNodes {
     lushColour: sceneUniform(toVec3(ground.uLushColour.value)),
     strawColour: sceneUniform(toVec3(ground.uStrawColour.value)),
     splatFloor: sceneUniform(ground.uSplatFloor.value),
+    place: sceneUniform(new THREE.Vector4(1, 0, 1, 0)),
+    placeRock: sceneUniform(new THREE.Vector4(0, 0.33, 0.13, 0.07)),
     field: texture(U.uField.value),
     matAlbedo: texture(U.uMatAlbedo.value),
     matDetail: texture(U.uMatDetail.value),

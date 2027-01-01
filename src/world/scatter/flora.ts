@@ -95,7 +95,7 @@ export function densityRule(cfg: ScatterKindTuning, view: 'plant' | 'ground' = '
       cfg.moistureHi <= cfg.moistureLo
         ? 1
         : smoothstep(cfg.moistureLo, cfg.moistureHi, q.moisture);
-    return layerWeight(cfg, q, view) * slopeGate(cfg, q.slopeDeg) * vegGate * moistGate;
+    return layerWeight(cfg, q, view) * slopeGate(cfg, q.slopeDeg) * vegGate * moistGate * (view === 'ground' ? 1 - 0.9 * (q.sand ?? 0) : 1 - (q.sand ?? 0));
   };
 }
 
@@ -115,8 +115,9 @@ function rubbleAt(x: number, z: number, slopeDeg: number): number {
 function rockDensity(cfg: ScatterKindTuning): DensityRule {
   const scree = densityRule(cfg, 'ground');
   return (x, z, q) => {
-    const bare = soilAt(x, z, q.moisture);
-    return Math.max(scree(x, z, q), GROUND_SOIL_V1.stoneShare * bare * bare, rubbleAt(x, z, q.slopeDeg));
+    const bare = soilAt(x, z, q.moisture) * (1 - 0.95 * (q.sand ?? 0)); // open sand carries few stones
+    const holds = 1 - smoothstep(cfg.slopeMaxDeg - 9, cfg.slopeMaxDeg, q.slopeDeg); // steeper, loose stone slides off
+    return holds * Math.max(scree(x, z, q), GROUND_SOIL_V1.stoneShare * bare * bare, rubbleAt(x, z, q.slopeDeg) * (1 - 0.9 * (q.sand ?? 0)));
   };
 }
 

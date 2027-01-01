@@ -56,6 +56,10 @@ export interface HabitatLayer extends DriftPatchRules {
   /** a key of the asset registry (config/habitat/assets.ts) */
   readonly slot: string;
   readonly bands: HabitatBands;
+  /** nothing stands on ground steeper than this, degrees; absent = 38 */
+  readonly steepDeg?: number;
+  /** where a map knows the land: 'brush' = only among scrub and trees, 'open' = only on open grass; absent = everywhere */
+  readonly land?: 'brush' | 'open';
   readonly colocate?: readonly CoLocationRule[];
   readonly density: number;
   readonly clumpPlants: readonly [number, number];

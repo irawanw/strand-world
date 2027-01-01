@@ -6,6 +6,7 @@
  * Invariants: our queue submit happens AFTER three's render (same device queue, so ordered); we
  * never read a three texture inside an encoder three is still recording. Gate: ?rt=1 only.
  * How to change safely: keep the WGSL Params layout in depthToT.wgsl and packParams() in lockstep. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import { StorageTexture } from 'three/webgpu';
 import type { WebGPURenderer } from 'three/webgpu';
@@ -206,7 +207,7 @@ export function createRtDepthProbe(
   box.visible = false;
   scene.add(box);
   const probe = { centreT: 0, expectedT: 0, knownT: KNOWN_T, pass: false, plate: '' };
-  const plateMode = new URLSearchParams(location.search).get('plate') === '1';
+  const plateMode = new URLSearchParams(pageSearch()).get('plate') === '1';
   (window as unknown as Record<string, unknown>).__RT4 = probe;
   const s: Spike = { renderer, scene, camera, rt, outTex, box, probe,
     W: 0, H: 0, logged: false, busy: false, plateMode, plateBusy: false, plateBuf: null, colorGpu: null,

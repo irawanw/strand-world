@@ -197,9 +197,8 @@ export const WATER_V1: WaterTuning = {
     coarseFromM: 60,
     ringScaleM: 2,
     angular: 256,
-    cullRangeM: 1500,
-    waveOuterM: 100,
-    edgeKeepM: 4000
+    cullRangeM: 6000,
+    waveOuterM: 100
   },
   depth: { texelN: 256, extentM: 2048, rebakeM: 400 },
   worldDepth: { texelN: 512, extentM: LOD_V1.worldSizeM },

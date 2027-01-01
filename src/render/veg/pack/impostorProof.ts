@@ -2,6 +2,7 @@
  * One instance sits at the hero oak; 19 are far below the world so only the hero is visible.
  * ?impInst=1 arms it on WebGPU; the default page never imports a pack or creates this mesh.
  */
+import { pageSearch } from '../../../core/pageSearch';
 import * as THREE from 'three';
 import type { System } from '../../../app/systems';
 import type { SystemDeps } from '../../../app/systemDeps';
@@ -21,7 +22,7 @@ export function createImpostorProofSystem(deps: SystemDeps): System {
       const ground = createHeightField(deps.config.seed, deps.dem?.map ?? null);
       const y = ground.heightAt(HERO_V1.tree.x, HERO_V1.tree.z) + 6.14;
       const placements: ImpPlacement[] = [{ pos: new THREE.Vector3(HERO_V1.tree.x, y, HERO_V1.tree.z), yaw: 0, scale: 1 }];
-      const n = Number(new URLSearchParams(location.search).get('impN') ?? 0) | 0;
+      const n = Number(new URLSearchParams(pageSearch()).get('impN') ?? 0) | 0;
       if (n > 0) for (const q of fieldPlacements(n, ground)) placements.push(q); // 280k cost probe: a real-spacing field
       else for (let i = 1; i < 20; i++) placements.push({ pos: new THREE.Vector3(1e6 + i, -1e5 - i, 0), yaw: 0, scale: 0.0001 });
       mesh = createImpostorInstances(pack, placements);

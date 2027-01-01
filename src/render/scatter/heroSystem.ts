@@ -25,6 +25,7 @@
  * How to change safely: positions/shape/look live in config/hero.ts; this file
  * only wires. A new uniform goes into buildMaterials() (one bag, both
  * programs). */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import { resolveGlsl } from '../shared/glslIncludes';
 import { U } from '../shared/uniforms';
@@ -53,7 +54,7 @@ import type { SystemDeps } from '../../app/systemDeps';
  * same way `t3hide` is read in treeSystem.ts - a bench slot, not a Config
  * field: the live Config surface stays frozen for anything hero-only. */
 export function heroOn(): boolean {
-  return typeof location !== 'undefined' && new URLSearchParams(location.search).get('hero') === '1';
+  return typeof location !== 'undefined' && new URLSearchParams(pageSearch()).get('hero') === '1';
 }
 
 /** The 13-float instance record (world/scatter/scatter.ts INSTANCE_STRIDE). */

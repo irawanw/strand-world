@@ -17,12 +17,10 @@ import { urlParam } from '../../core/urlQuery';
 import { IMPOSTOR_DENSITY } from '../../config/habitat/compositions/oakWoodland';
 import { I } from '../shared/instLayout';
 import { subAdd, subOn } from '../../debug/subTimer';
-import { CellTable, LivePack, cellKey, type Cell, type DensityRow } from './fieldCells';
-export { cellKey, type Cell, type DensityRow } from './fieldCells';
-
-/** Same fixed cell side as fieldForestSetup's chunkRecords (kept local: that
- * module imports this culler; a back-import would cycle). */
-const CELL_M = 64;
+import { LivePack, type CellTable, type DensityRow } from './fieldCells';
+import type { ForestField } from './forestField';
+import { shadeFeed } from './shadeFeed';
+export type { DensityRow } from './fieldCells';
 
 /** F1.3: true when the camera's framing (matrixWorld + projection) is byte-identical to the
  *  signature the last cull was built from. */
@@ -80,106 +78,58 @@ function missingCells(cam: THREE.Camera, table: CellTable): number {
   return table.missing(_mf, cam.position.x, cam.position.z, far * far);
 }
 
-/** FAR SHADE: same dynamic-import reason as S1. Record layout (x, ground y, z, yaw, scale,
- *  ...) is read here, once, so the bake draws all instances without a per-frame tree pass. */
-function armFarShade(imp: THREE.Mesh, baseO: Float32Array, baseY: Float32Array,
-  baseS: Float32Array, baseL: Float32Array | null, nRec: number, records: Float32Array,
-  sorted: Int32Array, cells: readonly Cell[], crownR: readonly number[], heightAt: (x: number, z: number) => number,
-  density: DensityRow = IMPOSTOR_DENSITY): void {
-  const mode = REAL_V1.shadow.farShade.mode;
+/** FAR SHADE: the dynamic imports keep the shared shadow nodes compiled with their sampler (S1). */
+function armFarShade(imp: THREE.Mesh, field: ForestField, crownR: readonly number[],
+  heightAt: (x: number, z: number) => number): void {
   const urlMode = urlParam('farShade');
   if (urlMode === '0') return;
-  // PT.8h H4: the far shade is a soft top-down splat - feed it a hash PREFIX
-  // (cells are hash-sorted: first 35% of each) with scale compensation on the
-  // splat radius and instance scale, instead of every record at 953k density.
-  const FAR_KEEP = 0.35;
-  const comp = Math.min(density.scaleCap, Math.sqrt(1 / FAR_KEEP));
-  let m = 0;
-  for (const c of cells) m += Math.max(1, Math.ceil(c.count * FAR_KEEP));
-  const o = new Float32Array(m * 3), y = new Float32Array(m), s = new Float32Array(m);
-  const l = baseL ? new Float32Array(m) : null;
-  const ground = new Float32Array(m), rad = new Float32Array(m);
-  let dst = 0;
-  for (const c of cells) {
-    const nDraw = Math.max(1, Math.ceil(c.count * FAR_KEEP));
-    for (let k = 0; k < nDraw; k++) {
-      const srcIdx = c.start + k, rec = sorted[srcIdx]! * 6;
-      o.set(baseO.subarray(srcIdx * 3, (srcIdx + 1) * 3), dst * 3);
-      y[dst] = baseY[srcIdx]!;
-      s[dst] = baseS[srcIdx]! * comp;
-      if (l && baseL) l[dst] = baseL[srcIdx]!;
-      ground[dst] = records[rec + 1]!;
-      rad[dst] = crownR[baseL ? baseL[srcIdx]! : 0]! * records[rec + 4]! * comp;
-      dst++;
-    }
-  }
-  console.info(`[FARSHADE] feed ${dst}/${nRec} instances (hash prefix ${FAR_KEEP}, scale comp ${comp.toFixed(2)})`);
-  const data = { o, g: ground, r: rad, y, s, l };
-  const splat = urlMode === 'splat' || mode === 'splat';
-  if (splat) {
-    void import('../shadow/farShadeBake').then((m) => m.installFarShade(imp, data));
-  } else {
-    void import('../shadow/farSunBake').then((m) => m.installFarSunBake(imp, data, heightAt));
-  }
-  // FLY CP1: the world-anchored vista bake rides alongside either near map, same method.
+  const feed = shadeFeed(field, crownR), splat = urlMode === 'splat' || REAL_V1.shadow.farShade.mode === 'splat';
+  if (splat) void import('../shadow/farShadeBake').then((m) => m.installFarShade(imp, feed.snapshot()));
+  else void import('../shadow/farSunBake').then((m) => m.installFarSunBake(imp, feed, heightAt));
+  // FLY CP1: the wide vista bake rides alongside either near map, same method.
   if (urlParam('vistaShade') !== '0')
-    void import('../shadow/vistaShadeBake').then((m) => m.installVistaShade(imp, data, heightAt, splat));
+    void import('../shadow/vistaShadeBake').then((m) => m.installVistaShade(imp, feed, heightAt, splat));
 }
 
-/** H2b: install the set-change culler on the field mesh. `base` is the immutable sorted
- *  copy of the instance attributes; the live arrays are a compacted prefix of it. */
-export function installFieldCuller(imp: THREE.Mesh, cells: Cell[], byKey: Map<number, number>,
-  nRec: number, records: Float32Array, sorted: Int32Array, crownR: readonly number[],
-  heightAt: (x: number, z: number) => number,
-  /** PT.10b: keep(d) curve (default = oak IMPOSTOR_DENSITY). PT.10f: farShade
-   * feeds the singleton far-shade map (tree fields only; ground passes false). */
-  density: DensityRow = IMPOSTOR_DENSITY, farShade = true): void {
-  // The live arrays are a compacted prefix of the immutable sorted copy.
-  const geo = imp.geometry as THREE.InstancedBufferGeometry;
-  const aO = geo.getAttribute('iOrigin') as THREE.InstancedBufferAttribute;
-  const aY = geo.getAttribute('iYaw') as THREE.InstancedBufferAttribute;
-  const aS = geo.getAttribute('iScale') as THREE.InstancedBufferAttribute;
-  const aK = geo.getAttribute('iKeep') as THREE.InstancedBufferAttribute;
-  const baseO = new Float32Array(aO.array as Float32Array), baseY = new Float32Array(aY.array as Float32Array);
-  const baseS = new Float32Array(aS.array as Float32Array);
-  // K2: the atlas layer travels with the instance (absent = single-pack draw).
+/** H2b: install the set-change culler on the far-picture mesh of a forest. The live instance
+ *  attributes are a compacted copy of the visible part of `field.base`. */
+export function installFieldCuller(imp: THREE.Mesh, field: ForestField, crownR: readonly number[],
+  heightAt: (x: number, z: number) => number, density: DensityRow = IMPOSTOR_DENSITY, farShade = true): void {
+  const geo = imp.geometry as THREE.InstancedBufferGeometry, { records, table } = field;
+  const attr = (name: string): THREE.InstancedBufferAttribute => geo.getAttribute(name) as THREE.InstancedBufferAttribute;
+  const aO = attr('iOrigin'), aY = attr('iYaw'), aS = attr('iScale'), aK = attr('iKeep');
   const aL = geo.getAttribute('iLayer') as THREE.InstancedBufferAttribute | undefined;
-  const baseL = aL ? new Float32Array(aL.array as Float32Array) : null, liveL = aL ? aL.array as Float32Array : null;
+  const liveK = aK.array as Float32Array;
   // S1 sun caster: a DYNAMIC import, after boot. A static one changed the bundle's module
   // order so the shared shadow nodes (terrainSharedTsl) compiled without their sampler.
-  void import('./fieldSunCaster').then((m) => m.installFieldSunCaster(imp, cells, byKey, { o: baseO, y: baseY, s: baseS, l: baseL }));
-  if (farShade) armFarShade(imp, baseO, baseY, baseS, baseL, nRec, records, sorted, cells, crownR, heightAt, density);
-  const liveO = aO.array as Float32Array, liveY = aY.array as Float32Array;
-  const liveS = aS.array as Float32Array, liveK = aK.array as Float32Array;
+  void import('./fieldSunCaster').then((m) => m.installFieldSunCaster(imp, field));
+  if (farShade) armFarShade(imp, field, crownR, heightAt);
   const frustum = new THREE.Frustum(), reuse = makeReuse(); // reuse: user 12-29 walk fps
   let cullOn = true, lastCam: THREE.Camera | null = null;
-  let prevSig = 0, prevValid = false, lastCullMs = 0;
+  let prevSig = 0, prevValid = false, lastCullMs = 0, seen = field.version + field.shown;
   // F1.3: the cull signature (matrixWorld + projection, post-updateMatrixWorld). An unchanged
   // camera yields the identical frustum and visible set, so the rebuild below is skipped.
   const camSig = new Float64Array(32); let camSigValid = false; // f64: three's elements are doubles
-  let visibleCells = cells.length, drawn = nRec;
+  let visibleCells = 0, drawn = 0;
   // H2c: the pool writes signed keeps by tree id; the pack routes them to the right instance.
-  const table = new CellTable(cells, byKey);
-  const pack = new LivePack(cells, sorted, { o: baseO, y: baseY, s: baseS, l: baseL },
-    { o: liveO, y: liveY, s: liveS, l: liveL, k: liveK });
-  const restoreAll = (): void => {
-    pack.all();
-    for (const a of [aO, aY, aS, aK]) { a.clearUpdateRanges(); a.needsUpdate = true; }
-    if (aL) { aL.clearUpdateRanges(); aL.needsUpdate = true; }
-    geo.instanceCount = nRec; drawn = nRec; visibleCells = cells.length;
-  };
-  // PT.8h H2: upload only the drawn prefix (needsUpdate alone re-uploads the
-  // whole nRec arrays - 23 MB at 953k). three clears ranges after upload, so
-  // each pack just sets its range; setKeep accumulates single ranges.
+  const pack = new LivePack(table, field.cellOf, field.base, { o: aO.array as Float32Array, y: aY.array as Float32Array,
+    s: aS.array as Float32Array, l: (aL?.array as Float32Array | undefined) ?? new Float32Array(field.cap), k: liveK });
+  // PT.8h H2: upload only the drawn prefix. three clears ranges after upload, so each pack just
+  // sets its range; setKeep accumulates single ranges.
   const packVisible = (list: readonly number[], ex: number, ez: number): void => {
-    const dst = pack.pack(list, table, ex, ez, density);
-    for (const a of [aO, aY, aS, aK]) { a.clearUpdateRanges(); a.addUpdateRange(0, dst * a.itemSize); a.needsUpdate = true; }
-    if (aL) { aL.clearUpdateRanges(); aL.addUpdateRange(0, dst); aL.needsUpdate = true; }
+    const dst = pack.pack(list, ex, ez, density);
+    for (const a of [aO, aY, aS, aK, aL]) {
+      if (!a) continue;
+      a.clearUpdateRanges(); a.addUpdateRange(0, dst * a.itemSize); a.needsUpdate = true;
+    }
     geo.instanceCount = dst; drawn = dst; visibleCells = list.length;
   };
+  /** Trees came, went or are growing in: the view must be packed again although nobody moved. */
+  const recheck = (): void => { prevValid = false; camSigValid = false; reuse.ok = false; };
   const cullUpdate = (cam: THREE.Camera): void => {
     lastCam = cam;
     (imp.userData.sunUpdate as ((eye: THREE.Vector3) => void) | undefined)?.(cam.position);
+    if (field.version + field.shown !== seen) { seen = field.version + field.shown; recheck(); }
     if (!cullOn || !imp.visible) return;
     cam.updateMatrixWorld();
     if (camSigValid && sameFraming(camSig, cam)) return; // standing still: same frustum, same set
@@ -191,19 +141,20 @@ export function installFieldCuller(imp: THREE.Mesh, cells: Cell[], byKey: Map<nu
     const visList = table.collect(frustum, ex, ez, (far + 192) * (far + 192));
     // PT.8h H1: repack key = checksum over (ci, distBucket) - allocation-free
     // compare instead of a Set scan; buckets quantise keep(d) to 250 m steps.
-    const sig = table.checksum(ex, ez, IMPOSTOR_DENSITY.bucketM);
+    const sig = table.checksum(ex, ez, density.bucketM);
     if (prevValid && sig === prevSig) { lastCullMs = performance.now() - t0; return; }
     prevSig = sig; prevValid = true;
     packVisible(visList, ex, ez); if (subOn) subAdd('cull.repack', 1);
     lastCullMs = performance.now() - t0;
   };
   imp.userData.cullUpdate = cullUpdate;
-  imp.userData.setCull = (on: boolean): void => {
-    cullOn = on; prevValid = false; camSigValid = false; reuse.ok = false; // a re-enable must repack even at a still camera
-    if (on && lastCam) cullUpdate(lastCam); else if (!on) restoreAll();
+  imp.userData.recheck = recheck;
+  imp.userData.setCull = (on: boolean): void => { // off = the present set stays, whatever the camera does
+    cullOn = on; recheck(); // a re-enable must repack even at a still camera
+    if (on && lastCam) cullUpdate(lastCam);
   };
   imp.userData.cullStats = (): Record<string, number> =>
-    ({ cells: cells.length, visibleCells, drawn, total: nRec, cullMs: +lastCullMs.toFixed(3) });
+    ({ blocks: field.list().length, visibleCells, drawn, total: field.size, cullMs: +lastCullMs.toFixed(3) });
   (window as unknown as { __FIELDCULL?: unknown }).__FIELDCULL = imp.userData.cullStats;
   // H2c pool surface: id-based records/nearest keeps and signed impostor keeps.
   // H3b ownership diagnostics (no shader change): keep and culled-instance presence by tree id.
@@ -229,28 +180,11 @@ export function installFieldCuller(imp: THREE.Mesh, cells: Cell[], byKey: Map<nu
     return rec;
   };
   imp.userData.nearest = (x: number, z: number, count: number, exclude: Set<number>, maxR: number,
-    take?: (id: number) => boolean) => nearestField(records, cells, byKey, sorted, x, z, count, exclude, maxR, take);
-  console.info(`[HAB H2b/H2c] cull ready: ${cells.length} cells, ${nRec} records sorted; id API ready`);
-}
-
-/** H2c/B1: nearest field ids within maxR of the eye, nearest first. Only the cells around
- *  the eye are scanned (never all 177k); candidates are sorted once, not per insert. */
-function nearestField(records: Float32Array, cells: Cell[], byKey: Map<number, number>,
-  sorted: Int32Array, x: number, z: number, count: number, exclude: Set<number>, maxR: number,
-  take?: (id: number) => boolean): Array<{ id: number; d: number }> {
-  const ix0 = Math.floor((x - maxR) / CELL_M), ix1 = Math.floor((x + maxR) / CELL_M);
-  const iz0 = Math.floor((z - maxR) / CELL_M), iz1 = Math.floor((z + maxR) / CELL_M);
-  const found: Array<{ id: number; d: number }> = [];
-  for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
-    const ci = byKey.get(cellKey(ix, iz)); if (ci === undefined) continue;
-    const c = cells[ci]!;
-    for (let k = c.start; k < c.start + c.count; k++) {
-      const id = sorted[k]!, o = id * 6;
-      if (exclude.has(id) || (take && !take(id))) continue;
-      const d = Math.hypot(records[o]! - x, records[o + 2]! - z);
-      if (d <= maxR) found.push({ id, d });
-    }
-  }
-  found.sort((a, b) => a.d - b.d);
-  return found.length > count ? found.slice(0, count) : found;
+    take?: (id: number) => boolean): Array<{ id: number; d: number }> => {
+    const ids: number[] = [];
+    field.near(x, z, maxR, ids);
+    return ids.filter((id) => !exclude.has(id) && (!take || take(id)))
+      .map((id) => ({ id, d: Math.hypot(records[id * 6]! - x, records[id * 6 + 2]! - z) }))
+      .sort((p, q) => p.d - q.d).slice(0, count);
+  };
 }

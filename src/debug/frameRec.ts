@@ -29,6 +29,7 @@
  *
  * How to change safely: this is P2g instrumentation - when P2g closes, delete this
  * file and its five one-line call sites, nothing else. */
+import { pageSearch } from '../core/pageSearch';
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { rgbaToPngDataUrl } from '../render/canvasCapture';
@@ -80,7 +81,7 @@ interface CropSpec {
   h: number;
 }
 
-const search = typeof window === 'undefined' ? '' : window.location.search;
+const search = typeof window === 'undefined' ? '' : pageSearch();
 const dbg = new URLSearchParams(search).get('t3dbg') ?? '';
 
 interface HeldRun {

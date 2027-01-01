@@ -8,7 +8,7 @@
  * How to change safely: the Vite `new URL(...)` pattern must stay literal, it
  * is what bundles the worker as a module worker. */
 import { WorkerAdapter, WorkerPool } from './pool';
-import { makeDemSet } from './demChannel';
+import { followGround, makeDemSet } from './demChannel';
 import type { FieldBake, FieldProgress } from './fieldJob';
 import type { DemSource } from '../world/dem/demMap';
 import { realOn } from '../config/realism';
@@ -16,7 +16,7 @@ import { realOn } from '../config/realism';
 /** One worker for the material bake. `dem` is the elevation window,
  * installed as the worker's bootstrap message before any bake. */
 export function createFieldPool(dem?: DemSource | null): WorkerPool<FieldBake, FieldProgress> {
-  return new WorkerPool<FieldBake, FieldProgress>(
+  const pool = new WorkerPool<FieldBake, FieldProgress>(
     () =>
       new WorkerAdapter(
         new Worker(new URL('./field.worker.ts', import.meta.url), { type: 'module' })
@@ -24,6 +24,8 @@ export function createFieldPool(dem?: DemSource | null): WorkerPool<FieldBake, F
     1,
     dem ? makeDemSet(dem.bytes) : null
   );
+  followGround(dem, (msg) => pool.broadcast(msg));
+  return pool;
 }
 
 /** Start a bake. `onProgress` fires per row band while the worker runs, then the
@@ -31,12 +33,13 @@ export function createFieldPool(dem?: DemSource | null): WorkerPool<FieldBake, F
 export function bakeFields(
   pool: WorkerPool<FieldBake, FieldProgress>,
   seed: number,
-  onProgress?: (p: FieldProgress) => void
+  onProgress?: (p: FieldProgress) => void,
+  centre: readonly [number, number] = [0, 0]
 ): Promise<FieldBake> {
   return pool.submit({
     type: 'field:bake',
     // RL0.1: the realism flag rides the request; a worker has no window.
-    payload: { seed, real: realOn() },
+    payload: { seed, real: realOn(), centre },
     key: `field:${seed}`,
     priority: 0,
     onProgress

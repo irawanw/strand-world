@@ -14,6 +14,7 @@
  * How to change safely: keep the matrix build in sync with createImpostor; the FRAG path is
  *   shared, so a shader change there applies to both.
  */
+import { pageSearch } from '../../../core/pageSearch';
 import * as THREE from 'three';
 import type { LoadedPack } from './packLoader';
 import { FRAG } from './impostorRaster';
@@ -48,7 +49,7 @@ export interface PatchField {
 /** Build ONE instanced impostor draw for a whole grass patch field. */
 export function createPatchField(pack: LoadedPack, placements: readonly PatchPlacement[]): PatchField {
   const R = pack.meta.radius ?? Math.max((pack.meta.height ?? 6) * 0.6, 4);
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(pageSearch());
   const shade = Number(q.get('gimpShade')) > 0 ? Number(q.get('gimpShade')) : 0.42;
   const grid = pack.meta.atlas.grid || 8;
   const box = new THREE.BoxGeometry(R * 2.1, R * 2.1, R * 2.1);

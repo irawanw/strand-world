@@ -41,8 +41,20 @@ import { isBeachAt, type BeachProbe } from '../shoreSetback';
 
 /** Slope probe span on the wood path, metres. */
 const SLOPE_TAP_M = 12;
+/** Nothing stands on steeper ground unless its row says so, degrees. */
+export const STEEP_DEG = 38;
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 const smooth01 = (v: number): number => { const t = clamp01(v); return t * t * (3 - 2 * t); };
+
+/** Chance a plant of this layer may stand at a point, by what the map says covers it (1 where nobody looked). */
+export function landShare(height: Pick<HeightField, 'treesAt' | 'clearAt'>, land: HabitatLayer['land'], x: number, z: number): number {
+  const t = land ? height.treesAt?.(x, z) ?? -1 : -1;
+  if (t < 0) return 1;
+  const brush = smooth01((t - 0.02) / 0.16);
+  if (land === 'brush') return brush;
+  // a film of grass over sand carries nothing tall
+  return (1 - brush) * (1 - smooth01((height.clearAt?.(x, z) ?? 0) / 0.5));
+}
 
 export interface OakSitesOpts {
   readonly seed: number;
@@ -90,6 +102,8 @@ export interface OakSitesOpts {
    * (sea, slope >= 38, trail core, rock core) still apply - the floor only
    * lifts the habitat x patch product. 0/absent = the old pure product. */
   readonly keepFloor?: number;
+  /** the floor holds only where the layer could live at all: no banana on a cold mountain (absent = anywhere) */
+  readonly floorInHabitat?: boolean | undefined;
   /** PT.10g: patch-mask FLOOR (default 0.25 = the oak value, bit-identical).
    * Ground species pass 0 for a HARD mask: empty ground between patches. */
   readonly patchFloor?: number;
@@ -100,15 +114,16 @@ export interface OakSitesOpts {
    * shared field every species piled into the same spots and left the same
    * gaps (12-15 planner probe: Clark-Evans R 0.04-0.13). */
   readonly patchSalt?: number;
-  /** boot split: only candidate rows iz in [rows[0], rows[1]) (same global grid and
-   * lattice origin, so concatenating every band in row order = one full pass, byte
-   * for byte); the lattice is filled only on the rows those candidates read. */
-  readonly rows?: readonly [number, number];
+  /** lattice index of the first column and row (scatter/treeBlocks.ts): hashes read the global index, so a
+   * wood made square by square is the wood made in one pass. Absent = 0, 0. */
+  readonly i0?: readonly [number, number];
+  /** origin of the coarse score lattice; absent = the extent's corner. */
+  readonly lat0?: readonly [number, number];
   /** 12-31 real habitat: cover (0..1 of the grid) and the species index at a site (woodMap.ts). It
    *  REPLACES the layer score and the patch mask; sea, beach, slope and trail rules still apply.
    *  The species goes to record float 5. Needs latticeM > 0. */
   readonly wood?: { cover: (x: number, z: number, y: number) => number;
-    species: (x: number, z: number, y: number, ix: number, iz: number) => number };
+    species: (x: number, z: number, y: number, ix: number, iz: number) => number; steepDeg?: number | undefined };
 }
 
 /** Trail bounding box + 4 m margin, null without a trail. */
@@ -142,27 +157,24 @@ function patchMask(o: OakSitesOpts, x: number, z: number): number {
  * per candidate (trail distance only near the trail's bounding box + margin, where
  * the co-location gain can differ from 1).
  */
-export function oakSites(height: Pick<HeightField, 'heightAt'>,
+export function oakSites(height: Pick<HeightField, 'heightAt' | 'clearAt' | 'treesAt'>,
   fields: FieldProbe, index: FieldRecordIndex, o: OakSitesOpts): Float32Array {
+  const steep = (o.wood ? o.wood.steepDeg : o.layer.steepDeg) ?? STEEP_DEG;
   const [minX, minZ, maxX, maxZ] = o.extent;
   const step = o.stepM, seaMin = o.seaLevelM + o.shoreSetbackM;
   const ctx = ecologyContext((x, z) => height.heightAt(x, z), o.seed, o.eco);
   // Coarse lattice (node score/slope/height cover the extent + one node halo).
   // The exact path (latticeM = 0) evaluates the record per candidate instead.
   const latM = o.latticeM > 0 ? o.latticeM : step;
-  const latNx = Math.ceil((maxX - minX) / latM) + 2;
-  const latNz = Math.ceil((maxZ - minZ) / latM) + 2;
-  const nzAll = Math.ceil((maxZ - minZ) / step);
-  const row0 = o.rows ? Math.max(0, o.rows[0]) : 0, row1 = o.rows ? Math.min(nzAll + 1, o.rows[1]) : nzAll + 1;
-  const jitR = 0.5 * Math.abs(o.jitter ?? 0.9) * step;
-  const latJ0 = o.rows ? Math.max(0, Math.floor((row0 * step - jitR) / latM) - 1) : 0;
-  const latJ1 = o.rows ? Math.min(latNz - 1, Math.floor(((row1 - 1) * step + jitR) / latM) + 2) : latNz - 1;
+  const [ox, oz] = o.i0 ?? [0, 0], [latX, latZ] = o.lat0 ?? [minX, minZ];
+  const latNx = Math.ceil((maxX - latX) / latM) + 2;
+  const latNz = Math.ceil((maxZ - latZ) / latM) + 2;
   const latS = o.latticeM > 0 ? new Float32Array(latNx * latNz) : null;
   const latSlope = o.latticeM > 0 ? new Float32Array(latNx * latNz) : null;
   const latH = o.latticeM > 0 ? new Float32Array(latNx * latNz) : null;
   if (latS && latSlope && latH) {
-    for (let j = latJ0; j <= latJ1; j++) for (let i = 0; i < latNx; i++) {
-      const nx2 = minX + i * latM, nz2 = minZ + j * latM;
+    for (let j = 0; j < latNz; j++) for (let i = 0; i < latNx; i++) {
+      const nx2 = latX + i * latM, nz2 = latZ + j * latM;
       const k = j * latNx + i;
       // PT.8c2 budget: over the full DEM window most lattice nodes are ocean -
       // a single height tap rejects them (score 0) without the full record
@@ -182,7 +194,7 @@ export function oakSites(height: Pick<HeightField, 'heightAt'>,
     }
   }
   const bilinear = (arr: Float32Array, x: number, z: number): number => {
-    const fx = (x - minX) / latM, fz = (z - minZ) / latM;
+    const fx = (x - latX) / latM, fz = (z - latZ) / latM;
     const ix = Math.min(latNx - 2, Math.max(0, Math.floor(fx))), iz = Math.min(latNz - 2, Math.max(0, Math.floor(fz)));
     const tx = Math.min(1, Math.max(0, fx - ix)), tz = Math.min(1, Math.max(0, fz - iz));
     const s00 = arr[iz * latNx + ix]!, s10 = arr[iz * latNx + ix + 1]!;
@@ -193,7 +205,8 @@ export function oakSites(height: Pick<HeightField, 'heightAt'>,
   const modScore = (sc: number, x: number, z: number): number => o.scoreMod ? sc * o.scoreMod(sc, x, z) : sc;
   const out: number[] = [];
   const nx = Math.ceil((maxX - minX) / step), nz = Math.ceil((maxZ - minZ) / step);
-  for (let iz = Math.max(0, row0); iz < Math.min(nz + 1, row1); iz++) for (let ix = 0; ix <= nx; ix++) {
+  for (let jz = 0; jz <= nz; jz++) for (let jx = 0; jx <= nx; jx++) {
+    const ix = jx + ox, iz = jz + oz; // global lattice index: every hash reads it
     // Cheap prefilter first, cheapest first (PT.8c2: over the full DEM extent
     // most candidates die on the keep hash alone - that check needs only the
     // CELL centre distance for farThin, so the jitter hashes run only for
@@ -208,15 +221,16 @@ export function oakSites(height: Pick<HeightField, 'heightAt'>,
     const floor = o.keepFloor ?? 0;
     if (keepHash >= Math.max(effKeep, floor)) continue;
     const jit = o.jitter ?? 0.9;
-    const x = minX + (ix + jit * (hash3(ix + salt, iz, 1) - 0.5)) * step;
-    const z = minZ + (iz + jit * (hash3(ix + salt, iz, 2) - 0.5)) * step;
+    const x = minX + (jx + jit * (hash3(ix + salt, iz, 1) - 0.5)) * step;
+    const z = minZ + (jz + jit * (hash3(ix + salt, iz, 2) - 0.5)) * step;
     if (x > maxX || z > maxZ) continue;
     let rec: ReturnType<typeof fieldRecordAt> | null = null;
     let score = 0;
     if (latS && latSlope && latH) {
       if (bilinear(latH, x, z) < seaMin - 1) continue;
-      if (bilinear(latSlope, x, z) >= 38) continue;
+      if (bilinear(latSlope, x, z) >= steep) continue;
       score = o.wood ? o.wood.cover(x, z, bilinear(latH, x, z)) : modScore(bilinear(latS, x, z), x, z);
+      if (o.floorInHabitat && score <= 0) continue;
       if (keepHash >= Math.max(score * effKeep, floor)) continue;
     }
     const patchMod = o.wood ? 1 : patchMask(o, x, z);
@@ -225,12 +239,16 @@ export function oakSites(height: Pick<HeightField, 'heightAt'>,
       if (keepHash >= Math.max(score * patchMod * effKeep, floor)) continue;
     } else {
       rec = fieldRecordAt(height, fields, index, x, z);
-      if (rec.slopeDeg >= 38) continue;
+      if (rec.slopeDeg >= steep) continue;
       const sc = modScore(habitatScore(rec, o.layer, o.frame), x, z);
+      if (o.floorInHabitat && sc <= 0) continue;
       if (keepHash >= Math.max(sc * patchMod * effKeep, floor)) continue;
     }
     const y = height.heightAt(x, z);
     if (y < seaMin) continue;
+    // small plants leave open sand alone (trees have their own cover rule)
+    if (!o.wood && height.clearAt && hash3(ix + salt, iz, 41) < height.clearAt(x, z)) continue;
+    if (!o.wood && hash3(ix + salt, iz, 43) >= landShare(height, o.layer.land, x, z)) continue;
     // GROUND-V2: both the height rule above and the horizontal beach circle must
     // pass, so neither an oak nor a PT bush/flower stands on the widened sand.
     if (o.shoreProbe && isBeachAt(x, z, (a, b) => height.heightAt(a, b), o.shoreProbe)) continue;

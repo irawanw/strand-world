@@ -7,6 +7,7 @@
  * the impostor is hidden from the sea's offscreen passes just like the mesh.
  * How to change safely: tunables live in HERO_LOD_V1; `?heroImp=0` keeps the old always-mesh path.
  */
+import { pageSearch } from '../../../core/pageSearch';
 import * as THREE from 'three';
 import { loadManifestKind, loadPack } from './packLoader';
 import { createImpostor } from './impostorRaster';
@@ -25,7 +26,7 @@ export function armHeroImpostorLod(h: HeroHandle, base: string): void {
   const ls = Math.max(0.25, Math.min(1.2, h.heightM / 16));
   // `?heroLod=<m>` is a profiling override for the same-session distance A/B; the shipped
   // default stays HERO_LOD_V1 so no URL can silently change the look.
-  const lodOverride = Number(new URLSearchParams(location.search).get('heroLod'));
+  const lodOverride = Number(new URLSearchParams(pageSearch()).get('heroLod'));
   const lod = lodOverride > 0 ? lodOverride : HERO_LOD_V1.lod;
   const a = (lod - HERO_LOD_V1.band * 0.5) * ls;
   const b = (lod + HERO_LOD_V1.band * 0.5) * ls;
@@ -45,7 +46,7 @@ export function armHeroImpostorLod(h: HeroHandle, base: string): void {
       const mat = imp.mesh.material as THREE.ShaderMaterial;
       // Cost probe (see impostorRaster): 1 replaces the shader with a flat box,
       // 2 keeps the shader but returns before the march.
-      const dbg = new URLSearchParams(location.search).get('impDbg');
+      const dbg = new URLSearchParams(pageSearch()).get('impDbg');
       if (dbg === '1') imp.mesh.material = new THREE.MeshBasicMaterial({ color: 0x22aa22 });
       else if (dbg === '2') (imp.mesh.material as THREE.ShaderMaterial).defines = { IMP_FLAT: 1 };
       // In-page cost probe: `?impDbg=<anything>` exposes the proxy and the mesh list so

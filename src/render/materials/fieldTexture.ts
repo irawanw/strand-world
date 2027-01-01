@@ -8,7 +8,8 @@
  * Layout: texel (i, j) covers the world point
  * `(-half + (i + 0.5) * size/n, -half + (j + 0.5) * size/n)` with j increasing
  * with +Z; DataTexture does not flip rows, so v = (z + half)/size reads it back
- * directly. r = moisture, g = canopy (before the slope cut), b = drainage lines.
+ * directly. r = moisture, g = canopy (before the slope cut), b = drainage lines,
+ * a = land paint (128 = none).
  * Invariants: 8-bit UNORM values, so a sampler reading it can never see NaN;
  * ClampToEdge because the world ends at +-half and a wrapped field would paste
  * the far shore onto the near one. Mipmaps on: the far rings sample this texture
@@ -26,8 +27,7 @@ export function createFieldTexture(bake: FieldBake): THREE.DataTexture {
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = true;
-  t.wrapS = THREE.ClampToEdgeWrapping;
-  t.wrapT = THREE.ClampToEdgeWrapping;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; // the map wraps round the player (core/wrap.ts)
   t.needsUpdate = true;
   return t;
 }
@@ -37,7 +37,7 @@ export function createFieldTexture(bake: FieldBake): THREE.DataTexture {
  * first frame, never a black or NaN one. */
 export function createFieldStandIn(): THREE.DataTexture {
   const t = new THREE.DataTexture(
-    new Uint8Array([128, 0, 0, 0]),
+    new Uint8Array([128, 0, 0, 128]),
     1,
     1,
     THREE.RGBAFormat,

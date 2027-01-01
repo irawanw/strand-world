@@ -4,17 +4,21 @@
 // (+ webgpuLayerMain.wgsl for the map pass, + webgpuScreen.wgsl for the screen pass).
 // Output: rgba16float upper-hemisphere map, rgb premultiplied radiance, a transmittance.
 
-fn advect(p: vec3f) -> vec3f {
+// A deck drifts as one body: the shear between its base and its top, and every other
+// term, stays bounded in time and does not depend on the distance to the world origin.
+fn advect(pIn: vec3f) -> vec3f {
+  var p = pIn;
   let h = coord(p).y;
   let t = uTrace.timing.x * 0.018;
+  if (blanket()) { p.x -= uTrace.flow.x * 0.56 * t; }
   var q = p;
   let kind = i32(uCommon.coeff.z);
-  let drift = select(sin(t) * 0.84, t * 1.6, blanket());
-  q.x -= uTrace.flow.x * drift * (0.1 + h * h);
+  q.x -= uTrace.flow.x * sin(t) * 0.84 * (0.1 + h * h);
   var spinCoef = 0.23;
   if (kind == 6) { spinCoef = 0.74; }
   var spin = uTrace.flow.z * spinCoef * sin(t * 0.86) * (0.4 + 0.7 * h);
   if (kind == 6) { spin += 0.074 * sin(0.007 * uTrace.timing.x + p.y * 0.25); }
+  if (blanket()) { spin = 0.0; }
   let cs = cos(spin);
   let sn = sin(spin);
   let qx = q.x;
@@ -68,13 +72,19 @@ fn boundary(pIn: vec3f, d: f32, fine: bool, advP: vec3f, tKm: f32) -> f32 {
   // frame and temporal accumulation can stay short (ACCUM_ALPHA >= 0.015).
   let detP = pIn + uTrace.timing.x * vec3f(-0.004, -0.001, 0.0006);
   let twoOct = textureSampleLevel(detailTex, detailSamp, detP * 4.1667, 0.0);
-  let w = twoOct.r * 0.62 + twoOct.g * 0.38; // 2-octave Worley fBm
+  var w = twoOct.r * 0.62 + twoOct.g * 0.38; // 2-octave Worley fBm
   let highD = sat(base * 2.6);
+  // a cloud within reach shows finer curls: the same noise four times smaller, gone at 1.5 km
+  let close = 1.0 - sstep(0.5, 1.45, tKm);
+  if (close > 0.0 && abs(base - 0.08) < 0.08) {
+    let f = textureSampleLevel(detailTex, detailSamp, detP.yzx * 17.3, 0.0);
+    w = mix(w, 0.55 * w + 0.45 * (f.r * 0.62 + f.g * 0.38), close);
+  }
   let detailEroded = mix(1.0 - w, w, highD); // Schneider low/high-density invert
   // Edge-only mask: zero outside the thin density rim, so macro silhouette
   // and coverage match A2 (IoU >= 0.90 at 1/8 res).
   let edgeMask = sstep(0.0, 0.03, base) * (1.0 - sstep(0.06, 0.16, base));
-  let k = 0.07 * (1.0 - sstep(3.0, 12.0, tKm));
+  let k = (0.07 + 0.05 * close) * (1.0 - sstep(3.0, 12.0, tKm));
   let er = (detailEroded - 0.5) * k * edgeMask;
   return (base - er) / max(0.1, 1.0 - er); // remap(base, er, 1, 0, 1)
 }
@@ -148,9 +158,11 @@ fn intersect(p: vec3f, rd: vec3f) -> vec2f {
   let sz = select(-1.0, 1.0, rd.z >= 0.0);
   let r = vec3f(sx, sy, sz) / max(abs(rd), vec3f(1e-6));
   var box = uCommon.span.xyz;
-  if (blanket()) { box.x = 140.0; box.z = 140.0; }
-  let a = (uCommon.origin.xyz - 0.5 * box - p) * r;
-  let b = (uCommon.origin.xyz + 0.5 * box - p) * r;
+  var mid = uCommon.origin.xyz;
+  // A deck has no rim: its box goes where the eye goes.
+  if (blanket()) { box.x = 140.0; box.z = 140.0; mid.x = p.x; mid.z = p.z; }
+  let a = (mid - 0.5 * box - p) * r;
+  let b = (mid + 0.5 * box - p) * r;
   let lo = min(a, b);
   let hi = max(a, b);
   return vec2f(max(0.0, max(lo.x, max(lo.y, lo.z))),

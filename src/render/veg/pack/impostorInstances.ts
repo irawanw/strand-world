@@ -3,6 +3,7 @@
  * instance space and the fragment reconstructs the world hit from those varyings. The pack's
  * atlas + shared light uniforms are the same bag the single impostor used.
  * How to change safely: keep the instance attribute names in sync with impostorInstancedTsl.ts. */
+import { pageSearch } from '../../../core/pageSearch';
 import * as THREE from 'three';
 import type { LoadedPack } from './packLoader';
 import { createImpostor, impostorRadius } from './impostorRaster';
@@ -50,7 +51,7 @@ export function createImpostorInstances(pack: LoadedPack, placements: readonly I
   // the PT leaf mesh's maths; ?ptImpOld=1 = the stand shadeTree relight.
   const ptM = pack.meta.atlas as { ptAo?: number; ptRough?: number };
   const ptLeaf = typeof ptM.ptAo === 'number' && !(typeof location !== 'undefined'
-    && new URLSearchParams(location.search).get('ptImpOld') === '1') ? { ao: ptM.ptAo, rough: ptM.ptRough ?? 1 } : null;
+    && new URLSearchParams(pageSearch()).get('ptImpOld') === '1') ? { ao: ptM.ptAo, rough: ptM.ptRough ?? 1 } : null;
   const mat = blend ? impostorBlendMaterial(glslMat, arrays, covTable, groundShade, ptLeaf) : impostorInstancedMaterial(glslMat, arrays);
   // HAB H1e: reuse the PROTO's own proxy geometry. createImpostor builds BoxGeometry(R*2.1)
   // = the atlas frame; rebuilding it from meta.bounds made the march map a smaller box onto

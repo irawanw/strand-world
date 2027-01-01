@@ -1,12 +1,17 @@
 /* main.ts - entry point. Stays thin (AGENTS.md): config -> elevation window -> App
  * -> debug UI. All behavior lives in app/App.ts, app/systems.ts, debug/dev.ts. */
+import { pageSearch } from './core/pageSearch';
 import { parseConfig } from './core/config';
 import { App } from './app/App';
-import { restoreTypedUrl } from './app/cleanUrl';
+import { dropStartQuery } from './app/cleanUrl';
 import { loadDem } from './app/loadDem';
 import { attachLoadingScreen } from './app/loading';
 import { installDebug } from './debug/dev';
 import { installHud } from './debug/hud';
+import { installGlobe } from './ui/globe/globeMap';
+import { installSoundButton } from './ui/soundButton';
+import { AudioSystem } from './audio/audioSystem';
+import { createTraveller } from './app/travel';
 import { applyDetailRings, setGrassBladeMaxM, DETAIL_RINGS } from './config/detailRings';
 import { GRASS_V1 } from './config/grass';
 import { syncDetailUniforms } from './render/terrain/cutsUniform';
@@ -17,7 +22,7 @@ import { NEAR_HEAD_DANDELION_V1 } from './config/forbNearHeadDandelion';
 import { NEAR_HEAD_YARROW_V1 } from './config/forbNearHeadYarrow';
 import { NEAR_HEAD_POPPY_V1 } from './config/forbNearHeadPoppy';
 
-const config = parseConfig(location.search);
+const config = parseConfig(pageSearch());
 if (config.detailM !== null) applyDetailRings(config.detailM, syncDetailUniforms);
 // PT.11 level 0 (?g11g0=1, or the ?g11=1 master): the blade field ends at 30 m
 // (fadeM 10) - level 1 tufts take over from 20 m. Direct write like ?gBladeM
@@ -33,7 +38,7 @@ if (config.g11g0) {
 // later ring re-apply; the grass/moss kinds' farM+fadeM written directly -
 // a full applyDetailRings rewrite would also move the texture-detail rings
 // and confound the arm). Bench arm only; blade width never changes.
-const gBladeM = Number(new URLSearchParams(location.search).get('gBladeM') ?? 0);
+const gBladeM = Number(new URLSearchParams(pageSearch()).get('gBladeM') ?? 0);
 if (Number.isFinite(gBladeM) && gBladeM > 0) {
   setGrassBladeMaxM(gBladeM);
   const farM = Math.min(DETAIL_RINGS.ringM, gBladeM);
@@ -52,8 +57,12 @@ const [dem] = await Promise.all([loadDem(), attachLoadingScreen(document.body).r
 // `App.create` is async because the WebGPU renderer needs `await init()`; the
 // WebGL path just resolves immediately.
 const app = await App.create(config, dem);
-void app.ready.then(() => setTimeout(restoreTypedUrl, 2000)); // demo defaults leave the address bar
+void app.ready.then(() => setTimeout(dropStartQuery, 2000));
 installDebug(app, config);
 // the always-visible perf line + Key C report; it gates on
 // config.debug itself, same contract as installDebug's panel.
 installHud(app, config);
+const sound = app.systems.find((s) => s instanceof AudioSystem);
+if (sound) void app.ready.then(() => installSoundButton(sound));
+// the start globe: only where the ground has a place on Earth
+if (app.dem) void app.ready.then(() => { const t = createTraveller(app); installGlobe(t.where, t.go); });

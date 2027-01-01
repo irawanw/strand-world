@@ -12,6 +12,7 @@
  * How to change safely: the meshoptimizer import stays a dynamic `await
  * import()` inside `attachFarMeshes` so the wasm chunk never enters the boot
  * bundle; the simplifier call shape mirrors tools/lib/modelBuild.mjs. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import { TREE3D_V1 } from '../../lod/tree3d';
 import { buildFarMesh } from './treeRank';
@@ -78,7 +79,7 @@ export async function attachFarMeshes(variants: TreeVariant[]): Promise<void> {
       v.mesh, t.ranked, MeshoptSimplifier,
       TREE3D_V1.capMid, TREE3D_V1.barkTargetFrac, TREE3D_V1.barkErrorM,
       TREE3D_V1.barkSliverM,
-      (new URLSearchParams(location.search).get('t3hide') ?? '').includes('mark')
+      (new URLSearchParams(pageSearch()).get('t3hide') ?? '').includes('mark')
     );
     t.farMesh = built.geo;
     t.farBarkTris = built.farBarkTris;

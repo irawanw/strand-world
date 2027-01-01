@@ -123,9 +123,11 @@ describe('rock scatter', () => {
   it('ramps with the slope instead of switching on at one angle', () => {
     const gentle = rocks(7, 32, probe(ramp(4)));
     const mid = rocks(7, 32, probe(ramp(20)));
-    const steep = rocks(7, 32, probe(ramp(40)));
+    const steep = rocks(7, 32, probe(ramp(28)));
     expect(gentle.densityAt(12, 5)).toBeLessThan(mid.densityAt(12, 5));
     expect(mid.densityAt(12, 5)).toBeLessThan(steep.densityAt(12, 5));
+    expect(rocks(7, 32, probe(ramp(34))).densityAt(12, 5)).toBeLessThan(steep.densityAt(12, 5));
+    expect(rocks(7, 32, probe(ramp(42))).densityAt(12, 5)).toBe(0); // loose stone slides off
   });
 
   it('leaves the sea floor and the cliff face bare', () => {

@@ -94,8 +94,11 @@ export const farShadeMap = {
     const s = tap(-1, -1).add(tap(1, -1)).add(tap(-1, 1)).add(tap(1, 1)).mul(0.25);
     // FLY CP1: near detail inside its square, world-anchored vista outside. The near map's
     // edge-fade band crossfades between them (width = vistaShade.blend when vista is live).
-    const sv = vistaTex.sample(world.xz.sub(vOrigin).mul(vInvSize)).r as unknown as Node<'float'>;
-    const base = mix(float(1), sv, vStrength.mul(vistaOn));
+    const vuv = world.xz.sub(vOrigin).mul(vInvSize);
+    const sv = vistaTex.sample(vuv).r as unknown as Node<'float'>;
+    // it ends softly at its own border: past it the last texels would be drawn out into stripes
+    const ve = vuv.x.mul(2).sub(1).abs().max(vuv.y.mul(2).sub(1).abs());
+    const base = mix(float(1), sv, vStrength.mul(vistaOn).mul(float(1).sub(smoothstep(float(0.94), float(0.99), ve))));
     const s2 = mix(base, s, inside);
     const lit = mix(float(1), s2, on.mul(w));
     // ?farShadeDbg=1 paints the U axis so the bake camera's row orientation is visible.

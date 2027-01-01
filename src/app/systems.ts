@@ -8,6 +8,7 @@
  * (debug/dev.ts owns UI); a `ready` promise delays __STRAND.ready.
  * How to change safely: new system = new factory below + one line in
  * createSystems(); never import a system from elsewhere. */
+import { pageSearch } from '../core/pageSearch';
 import * as THREE from 'three';
 import { createTerrainSystem } from '../render/terrain/terrainSystem';
 import { PlayerSystem } from '../player/player';
@@ -118,6 +119,9 @@ export interface System {
    * before this the rig kept the boot spawn and W walked/flew from there.
    * Only the player answers. */
   teleportPose?(): void;
+  /** The player arrived in another part of the Earth: put away what belongs to the old habitat and build
+   * the new one's. Resolves when it stands. Called behind the flight picture (app/travel.ts). */
+  renew?(landed: Promise<void>): Promise<void>;
   /** Debug readback of a baked field value at world (x, z)
    * for the harness (`__STRAND.seaProbe`). Only the sea answers. */
   depthProbe?(x: number, z: number): Record<string, unknown> | undefined;
@@ -151,6 +155,8 @@ export interface System {
    * App then leaves it unwrapped, because one GPU query is live at a time and a nested
    * begin would be ignored (GpuTimer). */
   benchSelfTimed?: boolean;
+  /** The world may be entered before this system is `ready`: what it brings fades in by itself. */
+  readonly late?: boolean;
   /** Optional: __STRAND.ready waits for this too (async scene content). */
   ready?: Promise<void>;
   /** Build this system's lazily-created draw buckets so
@@ -309,10 +315,10 @@ function createCoverSystems(
     // extra impostor trees on the bare hillsides: one on the left, then another on the right
     // after the retry loop re-picked a site. The hero LOD above is independent of this switch.
     ...(realMode() ? [createHeroLodSystem()] : []),
-    ...(realMode() && new URLSearchParams(location.search).get('packgrove') === '1'
+    ...(realMode() && new URLSearchParams(pageSearch()).get('packgrove') === '1'
       ? [createPackGroveSystem(deps)] : []),
     // C9 (opt-in `?grassimp=1`): the far grass field as ONE instanced pack-impostor draw.
-    ...(realMode() && new URLSearchParams(location.search).get('grassimp') === '1'
+    ...(realMode() && new URLSearchParams(pageSearch()).get('grassimp') === '1'
       ? [createGrassPatchFieldSystem(deps)] : [])
   );
   return systems;

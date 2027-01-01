@@ -204,6 +204,7 @@ class WaterSurfaceSystem implements System {
     this.mesh = new THREE.Mesh(this.grids[0]!, this.mat);
     this.mesh.renderOrder = 1; // after the opaque terrain, before any later overlay
     this.mesh.frustumCulled = false;
+    this.mesh.visible = false; // until the depth map says there is water (step)
     this.mesh.matrixAutoUpdate = false;
     scene.add(this.mesh);
 
@@ -315,15 +316,11 @@ class WaterSurfaceSystem implements System {
     // which is exactly what the baked world-depth lattice answers (to one 32 m
     // cell, cached per cell). Past `grid.cullRangeM` of any water the mesh is
     // off; the sim and the shore fields keep running, because a frozen wave
-    // field would pop the moment the coast appears. The world border counts as
-    // water within `edgeKeepM`: past the edge of the world there is no terrain
-    // either, so the sea plane IS the horizon (that is what the `terrain_edge`
-    // pose looks at), and `cullRangeM` alone would erase it.
+    // field would pop the moment the coast appears.
     this.view.seaInRange = this.worldDepth.hasWaterNear(
       this.camera.position.x,
       this.camera.position.z,
-      WATER_V1.grid.cullRangeM,
-      WATER_V1.grid.edgeKeepM
+      WATER_V1.grid.cullRangeM
     );
     // L1(b): near water but behind a hill, every fragment of the mesh used to
     // die under the ground - the query proves that one frame late, and while
@@ -390,7 +387,7 @@ class WaterSurfaceSystem implements System {
   private stepShore(dt: number): void {
     this.gpu?.begin('sea.shore');
     this.shore.update(dt, this.camera.position.x, this.camera.position.z, WATER_V1.seaLevelM);
-    this.worldDepth.update(WATER_V1.seaLevelM);
+    this.worldDepth.update(WATER_V1.seaLevelM, this.camera.position.x, this.camera.position.z);
     this.gpu?.end();
   }
 

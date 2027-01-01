@@ -17,7 +17,8 @@ export const ROCK_SKIN_V1 = {
   /** moss colour in its gaps and on its tips */
   mossLo: [0.016, 0.028, 0.006],
   mossHi: [0.13, 0.18, 0.032],
-  /** tree cover map: texels a side; a crown's radius in metres at size 1 */
+  /** tree cover map: metres one repeat covers, texels a side; a crown's radius in metres at size 1 */
+  canopyM: 16384,
   canopyTexels: 2048,
   crownM: 4.2,
   /** cover at which a wood counts as full shade = 1 / this */

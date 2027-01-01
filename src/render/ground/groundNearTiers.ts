@@ -18,13 +18,15 @@
  *   written in the same slam loop (per-species slices, sun-stretched quads).
  * How to change safely: budgets/bands live in groundCover.ts (data); the tier
  * assignment and hole maths here must stay in lockstep (__GP.near proves it). */
+import { pageSearch } from '../../core/pageSearch';
 import { hideFromSeaPass } from '../shared/seaPassHidden';
 import * as THREE from 'three';
 import { GROUND_NEAR_TRIS_BUDGET, GROUND_TILE_M, type GroundSpeciesSpec } from '../../config/habitat/compositions/groundCover';
+import { PlantMesh } from '../../veg/pt/plantMesh';
 import type { ptMaterials } from '../../veg/pt/ptMaterials';
 import { ringTilesFor } from '../shared/tileRing';
 import { trackInstanceMatrix } from '../tsl/uniformUploads';
-import { armTreeTiers, setFade, tierBlend } from './groundTrees';
+import { armTreeTiers, fadesTiers, setFade, tierBlend } from './groundTrees';
 import { setImpostorNearHole } from '../veg/pack/impostorBlendTsl';
 import { TERRAIN_TSL } from '../tsl/terrainSharedTsl';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
@@ -36,7 +38,7 @@ export interface NearTierState {
   readonly tiles: Map<string, Float32Array>;
   mounted: THREE.Mesh | null;
   /** near LOD tiers [L0, L1, L2] (length 1 for one-tier species), wood+leaf per tier */
-  nearTiers: Array<{ wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh }>;
+  nearTiers: Array<{ wood: PlantMesh; leaf: PlantMesh }>;
   /** per-tier wood+leaf triangle counts of the built LODs */
   tierTris: [number, number, number];
   /** cheap-geometry species run a single near tier (see oneTierOf) */
@@ -128,7 +130,7 @@ export function oneTierOf(tierTris: readonly [number, number, number], l2LeafFro
  *  exceeds the whole L0 budget - it simply never draws tier0). */
 /** ?gpNearBudget=<f> (DIAGNOSTIC): scales the tiered species' tris budgets; 0 = every
  *  woody plant an impostor at any range (the mesh-vs-impostor look check, 12-17). */
-const BUDGET_URL = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('gpNearBudget');
+const BUDGET_URL = typeof location === 'undefined' ? null : new URLSearchParams(pageSearch()).get('gpNearBudget');
 const BUDGET_K = BUDGET_URL !== null && Number.isFinite(Number(BUDGET_URL)) ? Number(BUDGET_URL) : 1;
 
 export function tierCapsOf(spec: GroundSpeciesSpec, tierTris: readonly [number, number, number],
@@ -153,14 +155,11 @@ export function makeNearTiers(scene: THREE.Scene, st: NearTierState,
   const tiers = st.oneTier ? [lods[0]!] : lods.slice(0, 3);
   st.nearTiers = tiers.map((lod, t) => {
     const alloc = Math.max(1, caps[t]!); // a 0 budget cap still needs a legal buffer
-    const wood = new THREE.InstancedMesh(lod.wood, mat.bark, alloc);
-    const leaf = new THREE.InstancedMesh(lod.leaf, mat.leaf, alloc);
+    const wood = new PlantMesh(lod.wood, mat.bark, alloc);
+    const leaf = new PlantMesh(lod.leaf, mat.leaf, alloc);
     for (const m of [wood, leaf]) {
-      m.frustumCulled = false;
-      m.count = 0;
       m.castShadow = st.spec.shadow;
       m.receiveShadow = true;
-      trackInstanceMatrix(m);
       scene.add(m);
       // Not in the sea mirror: every other plant system is hidden there too (sub-texel at
       // the mirror's 0.35 scale), and the mirrored draw of a near lupine read as one giant
@@ -173,11 +172,11 @@ export function makeNearTiers(scene: THREE.Scene, st: NearTierState,
 }
 
 /** Hide tiers that hold no plant: ~25 of 36 at spawn, each still a full update in every pass.
- *  Only after they have all drawn once (the caller waits): three builds an InstancedMesh's shader on
- *  its first draw, and that build must stay in the load, not in the walk. */
+ *  Only after they have all drawn once (the caller waits): three makes a mesh's pipeline on
+ *  its first draw, and that must stay in the load, not in the walk. */
 export function hideEmptyTiers(states: readonly NearTierState[]): void {
   for (const st of states) for (const t of st.nearTiers) {
-    t.wood.visible = t.wood.count > 0; t.leaf.visible = t.leaf.count > 0;
+    t.wood.visible = t.wood.live > 0; t.leaf.visible = t.leaf.live > 0;
   }
 }
 
@@ -277,7 +276,7 @@ export function slamNearTiers(deps: NearTierDeps, st: NearTierState, cam: THREE.
     st.blobPlaced = 0;
   };
   if (cam.y - deps.heightAt(cam.x, cam.z) > spec.meshM) {
-    for (const tier of st.nearTiers) { tier.wood.count = 0; tier.leaf.count = 0; }
+    for (const tier of st.nearTiers) { tier.wood.live = 0; tier.leaf.live = 0; }
     clearBlobs();
     st.nearTris = 0;
     // Nothing meshed => reach 0 => the impostor hole closes fully.
@@ -296,12 +295,13 @@ export function slamNearTiers(deps: NearTierDeps, st: NearTierState, cam: THREE.
   const [l0M, l1M] = spec.lodM ?? [12, 30];
   const caps = tierCapsOf(spec, st.tierTris, st.oneTier);
   const counts: [number, number, number] = [0, 0, 0];
+  const fades = fadesTiers(spec);
   let placed = 0, lastPlacedD = 0;
   const put = (t: number, fade: number): void => {
     const tm = st.nearTiers[t]!, i = counts[t]!++;
     tm.wood.setMatrixAt(i, m);
     tm.leaf.setMatrixAt(i, m);
-    if (spec.tree) setFade(tm, i, fade);
+    if (fades) setFade(tm, i, fade);
   };
   for (let oi = 0; oi < n; oi++) {
     const ci = order[oi]!, d = Math.sqrt(CAND.d2[ci]!);
@@ -314,8 +314,8 @@ export function slamNearTiers(deps: NearTierDeps, st: NearTierState, cam: THREE.
     pos.set(CAND.f[o6]!, CAND.f[o6 + 1]! - 0.02, CAND.f[o6 + 2]!);
     scl.set(CAND.f[o6 + 4]!, CAND.f[o6 + 4]!, CAND.f[o6 + 4]!);
     m.compose(pos, q, scl);
-    // a tree near a tier's far edge is drawn by both tiers, in complementary dither
-    const mix = spec.tree && tier < 2 && counts[tier + 1]! < caps[tier + 1]! ? tierBlend(d, tier === 0 ? l0M : l1M) : 0;
+    // a fading plant near a tier's far edge is drawn by both tiers, in complementary dither
+    const mix = fades && tier < 2 && counts[tier + 1]! < caps[tier + 1]! ? tierBlend(d, tier === 0 ? l0M : l1M) : 0;
     put(tier, mix > 0 ? 2 + mix : 1);
     if (mix > 0) put(tier + 1, mix);
     if (deps.blob && sd && st.blobStart >= 0) {
@@ -336,10 +336,7 @@ export function slamNearTiers(deps: NearTierDeps, st: NearTierState, cam: THREE.
   if (st.mounted) setImpostorNearHole(st.mounted.material as THREE.Material, Math.max(0, reach - 8), reach);
   for (let t = 0; t < st.nearTiers.length; t++) {
     const tm = st.nearTiers[t]!;
-    tm.wood.count = counts[t] ?? 0;
-    tm.leaf.count = counts[t] ?? 0;
-    tm.wood.instanceMatrix.needsUpdate = true;
-    tm.leaf.instanceMatrix.needsUpdate = true;
+    for (const m of [tm.wood, tm.leaf]) { m.live = counts[t] ?? 0; m.upload(); }
   }
   // PT.14 CP3: zero this species' stale blob slots past the new placement count.
   if (deps.blob && st.blobStart >= 0) {

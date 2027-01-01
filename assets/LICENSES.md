@@ -142,3 +142,35 @@ The Poly Haven rock `boulder_01` (CC0) gets a new texture layout from `tools/bak
 - g_moss: "Moss002", ambientCG, CC0 (https://ambientcg.com/a/Moss002)
 
 Changed: scanned rocks laid into the earth scans and baked from above by `tools/bake_ground_stones.py`.
+
+## Land cover (`assets/cover/*.bin`) - ESA WorldCover
+
+Cut out and reduced by `tools/bake_cover.mjs` from [ESA WorldCover 10 m 2021 v200](https://esa-worldcover.org), CC BY 4.0.
+© ESA WorldCover project / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
+
+Fields, woods, old sand and fresh ash were then told apart by `tools/bake_cover_seasons.py` from sixteen clear days of
+Sentinel-2 L2A pictures ([Earth Search on AWS](https://registry.opendata.aws/sentinel-2-l2a-cogs/)).
+Contains modified Copernicus Sentinel data (2022-2026).
+
+## Sounds (`assets/sound/*.ogg`) - Freesound
+
+Licence: CC0 1.0 Universal, each checked on its own page (https://freesound.org/s/<id>/). Cut, cleaned and levelled by `tools/bake_sounds.py`.
+The wind is made in code (`src/audio/windVoice.ts`).
+
+- sand steps: 705743 by felix.blume
+- grass steps: 764531 by ChloePieterse
+- gravel steps: 556002 by Nox_Sound
+- rock steps: 677069 by xkeril
+- soil steps: 389454 by lzmraul
+- water steps: 861369 by ChristopherJngs
+- blackbird: 811988 by richwise
+- robin: 671058 by Andrew.soundscape
+- wren: 734533 by Sacha.Julien
+- chaffinch: 725195 by Sacha.Julien
+- great tit: 849566 by GirlWithSoundRecorder
+- gull: 738675 by mycompasstv
+- buzzard: 828438 by farandjoun
+- whistling bird, morning in a village: 608772 by Jan_Cipta
+- surf: 583836 by rucisko
+- crickets: 477863 by Dashman71
+- night insects and frogs: 868742 by felix.blume

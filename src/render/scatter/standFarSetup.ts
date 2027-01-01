@@ -7,6 +7,7 @@
  * Invariants: inert unless ?far=1; no instance is drawn until the decider gives it a keep;
  *   the proxy origin is standXform(model bbox centre), never a typed y offset.
  * How to change safely: keep the iKeep attribute in sync with impostorMaterialTsl.ts. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import { I } from '../shared/instLayout';
 import { mountFieldImpostor } from './fieldForestSetup';
@@ -187,7 +188,7 @@ export async function mountStandFarImpostor(o: {
 }): Promise<THREE.Mesh | null> {
   // The instanced material is a TSL node material; WebGL keeps the H0 probe unchanged.
   // HAB H2a: ?field=1 implies far=1, so the stand's L4 draw is mounted too.
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(pageSearch());
   if ((q.get('far') !== '1' && q.get('field') !== '1') || !o.wg) return null;
   const [{ loadFarPack }, { createImpostorInstances }] = await Promise.all([
     import('../veg/pack/farPack'), import('../veg/pack/impostorInstances')]);
@@ -200,7 +201,7 @@ export async function mountStandFarImpostor(o: {
     const tree = o.data[p + I.PARAMS]!;
     // HAB H1e: the mesh is placed at uTreeScale * I.PARAMS; the impostor must match BOTH,
     // including the proxy centre offset (bc is in the same tree-local metres as the mesh).
-    const q = new URLSearchParams(location.search);
+    const q = new URLSearchParams(pageSearch());
     const pin = Number(q.get('farScale'));
     const scale = (Number.isFinite(pin) && pin > 0 ? pin : o.treeScale) * tree;
     const m = standXform({ yaw, scale, tiltX: o.data[p + I.ROT + 2]!,

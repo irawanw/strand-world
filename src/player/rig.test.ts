@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { PlayerRig, type RigInput } from './rig';
 import type { Ground } from './ground';
 import { PLAYER_V1 } from '../config/player';
-import { LOD_V1, WORLD_EDGE_MARGIN_M } from '../config/terrain';
+import { WORLD_REACH_M } from '../config/terrain';
 
 const DT = 1 / 60;
 const EYE = PLAYER_V1.eyeM;
@@ -149,7 +149,7 @@ describe('PlayerRig head bob', () => {
 });
 
 describe('PlayerRig world edge', () => {
-  const limit = LOD_V1.worldSizeM / 2 - WORLD_EDGE_MARGIN_M; // 7992 m
+  const limit = WORLD_REACH_M;
 
   it('walk cannot leave the world: position clamps inside the margin', () => {
     const rig = makeRig(new PlaneGround(0, 0), limit - 5, 0); // heading +X

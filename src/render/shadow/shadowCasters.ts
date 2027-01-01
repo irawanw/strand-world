@@ -13,10 +13,9 @@
  * use; `DoubleSide` because a single-sided leaf card would vanish when the sun is behind it.
  * The layer is one bit (SHADOW_LAYER) and a caster is switched on per cascade by a bitmask,
  * so a system that only matters near (grass, CP1.6) costs nothing in cascade 2.
- * How to change safely: register once per system, never per frame; nothing here unregisters
- * (a caster lives as long as the page). If a caster must disappear, make its provider yield
- * nothing - removing it from this list while its meshes are still on the layer would leave
- * them drawn with their MAIN material into a depth map. `?cascMask` is a debug-only read-once
+ * How to change safely: register once per system, never per frame. A caster leaves the list only when
+ * its `owner` is disposed (the player went to another place): its meshes must be out of the scene by
+ * then, or they are drawn with their MAIN material into a depth map. To hide one, yield nothing. `?cascMask` is a debug-only read-once
  * arm (FLY CP2 diagnosis), default ALL_CASCADES. */
 import * as THREE from 'three';
 import { urlParam } from '../../core/urlQuery';
@@ -72,8 +71,12 @@ export interface Caster {
 
 const casters: Caster[] = [];
 
-export function registerCaster(c: Caster): void {
+/** What fires 'dispose' when a caster's meshes are gone for good: its geometry or its depth material. */
+interface Owner { addEventListener(type: 'dispose', listener: () => void): void }
+
+export function registerCaster(c: Caster, owner?: Owner): void {
   casters.push(c);
+  owner?.addEventListener('dispose', () => { const i = casters.indexOf(c); if (i >= 0) casters.splice(i, 1); });
 }
 // FLY CP2 probe (?bench=1 only): the live caster list for page-side diffing.
 if (urlParam('bench') === '1') (globalThis as { shcProbe?: () => Caster[] }).shcProbe = () => casters;

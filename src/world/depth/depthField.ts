@@ -151,64 +151,20 @@ export function needsRebake(
   return dx * dx + dz * dz > rebakeM * rebakeM;
 }
 
-/** Can the sea be on screen from (x, z) at all?
- *
- * The sea mesh is an infinite plane at `seaLevelM`, so it is only ever VISIBLE where
- * the ground is below that line - i.e. where this field is positive. Everything else
- * it draws is buried under the terrain and thrown away by the depth test, which is why
- * the sea's own draw and its two FULL-scene offscreen passes are gated on this answer.
- *
- * True when a texel CENTRE within `rangeM` of (x, z) holds water. The lattice is the
- * one `uWorldDepthTex`'s uv convention implies for a map centred on the origin - texel
- * `i` at `(i / (n - 1) - 0.5) * extentM` - within half a texel of what the shader's
- * LINEAR sample reads, which is far below the metre this question needs. The radius
- * carries one cell of slack: the caller asks about the neighbourhood the camera is in,
- * not about a point, and the answer must not flip when the camera moves a few metres.
- *
- * `edgeKeepM` is the world BORDER rule, and it answers TRUE on its own: past the edge of
- * the baked square there is no terrain either, and the sea plane IS the horizon out there
- * (the shader assumes `DEEP_M` = open ocean). A camera within `edgeKeepM` of the square -
- * or outside it - therefore always keeps the sea. The number is the fog range, because
- * past it the border and the water beyond it are the sky colour anyway; the world-edge
- * pose (`terrain_edge`, 1 900 m inside the border) is what this rule exists for.
- *
- * Independently of `edgeKeepM`, a scan window that runs past the square answers TRUE:
- * the map cannot answer there, and for a visibility gate the safe error is to draw the
- * sea, not to erase it.
- *
- * `depthAt(texel)` is row-major (i = +X fastest) and returns metres of water; the
- * caller decodes whatever it stores (halfs in the GPU copy, floats in a CPU window), so
- * this stays pure and testable without three.js or a worker. */
+/** Is there water within `rangeM` of (x, z)? The map is a wrapped square round the player (core/wrap.ts):
+ * `depthAt` reads a texel (metres of water). A range the square cannot answer, and the one-texel
+ * placeholder held before the first bake, answer true: a wrong yes costs a draw, a wrong no the sea. */
 export function anyWaterNear(opts: {
-  x: number;
-  z: number;
-  rangeM: number;
-  extentM: number;
-  n: number;
-  depthAt: (texel: number) => number;
-  edgeKeepM?: number;
+  x: number; z: number; rangeM: number; extentM: number; n: number; depthAt: (texel: number) => number;
 }): boolean {
-  const { x, z, rangeM, extentM, n, depthAt, edgeKeepM = 0 } = opts;
-  // The border rule needs no map: outside the square `inside` is negative, so this also
-  // covers a camera that is already standing in the ocean.
-  const half = extentM / 2;
-  if (Math.min(half - Math.abs(x), half - Math.abs(z)) <= edgeKeepM) return true;
-  // A 1-texel map is the placeholder the renderer holds before the first bake lands.
+  const { x, z, rangeM, extentM, n, depthAt } = opts;
   if (n < 2) return true;
-  const step = extentM / (n - 1);
-  const reach = rangeM + step;
-  const k = Math.ceil(reach / step);
-  const i0 = Math.round((x + half) / step);
-  const j0 = Math.round((z + half) / step);
-  if (i0 - k < 0 || j0 - k < 0 || i0 + k > n - 1 || j0 + k > n - 1) return true;
-  const r2 = reach * reach;
-  for (let j = j0 - k; j <= j0 + k; j++) {
-    const dz = j * step - half - z;
-    for (let i = i0 - k; i <= i0 + k; i++) {
-      const dx = i * step - half - x;
-      if (dx * dx + dz * dz > r2) continue;
-      if (depthAt(j * n + i) > 0) return true;
-    }
+  const step = extentM / n, reach = rangeM + step, k = Math.ceil(reach / step);
+  if (2 * k >= n) return true;
+  const i0 = Math.round((x + extentM / 2) / step - 0.5), j0 = Math.round((z + extentM / 2) / step - 0.5);
+  const at = (i: number): number => (i + 0.5) * step - extentM / 2, wrap = (i: number): number => ((i % n) + n) % n;
+  for (let j = j0 - k; j <= j0 + k; j++) for (let i = i0 - k; i <= i0 + k; i++) {
+    if ((at(i) - x) ** 2 + (at(j) - z) ** 2 <= reach * reach && depthAt(wrap(j) * n + wrap(i)) > 0) return true;
   }
   return false;
 }

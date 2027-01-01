@@ -9,14 +9,14 @@
  * How to change safely: the Vite `new URL(...)` pattern must stay literal, it
  * is what bundles the worker as a module worker. */
 import { WorkerAdapter, WorkerPool } from './pool';
-import { makeDemSet } from './demChannel';
+import { followGround, makeDemSet } from './demChannel';
 import type { MacroBake, MacroProgress } from './macroJob';
 import type { DemSource } from '../world/dem/demMap';
 
 /** One worker for the macro bake. `dem` is the elevation window: it
  * goes to the worker as its bootstrap message, once, before any bake. */
 export function createMacroPool(dem?: DemSource | null): WorkerPool<MacroBake, MacroProgress> {
-  return new WorkerPool<MacroBake, MacroProgress>(
+  const pool = new WorkerPool<MacroBake, MacroProgress>(
     () =>
       new WorkerAdapter(
         new Worker(new URL('./macro.worker.ts', import.meta.url), { type: 'module' })
@@ -24,6 +24,8 @@ export function createMacroPool(dem?: DemSource | null): WorkerPool<MacroBake, M
     1,
     dem ? makeDemSet(dem.bytes) : null
   );
+  followGround(dem, (msg) => pool.broadcast(msg));
+  return pool;
 }
 
 /** Start a bake. `onProgress` fires per row band while the worker runs, then

@@ -10,6 +10,7 @@
  * Outputs: console.info/warn lines `[gp] warm compile <ms> ms [SLOW] mesh=... mat=...(nodes=N)`.
  * Invariants: one in-flight promise; read-only target description (seen set, no cycles).
  * How to change safely: keep it observational - never change the materials here. */
+import { pageSearch } from '../../core/pageSearch';
 import type * as THREE from 'three';
 
 interface NodeLike {
@@ -131,7 +132,7 @@ export class WarmCompileQueue {
 
   constructor(private readonly renderer: unknown, private readonly camera: THREE.Camera,
     private readonly scene: THREE.Scene) {
-    if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('warmdbg') === '1') {
+    if (typeof location !== 'undefined' && new URLSearchParams(pageSearch()).get('warmdbg') === '1') {
       installNodeBuildProbe(renderer);
     }
   }
@@ -184,10 +185,12 @@ export class WarmCompileQueue {
     let ok = true;
     try {
       if (target && typeof r.setRenderTarget === 'function') r.setRenderTarget(target);
-      await compile!(compileTarget, this.camera, this.scene);
+      const done = compile!(compileTarget, this.camera, this.scene);
+      // the builds go on between frames: what those draw must not land in this target
+      if (target && typeof r.setRenderTarget === 'function') r.setRenderTarget(prev ?? null);
+      await done;
     } catch (e) { ok = false; console.warn('[gp] warm compile failed', e); }
     finally {
-      if (target && typeof r.setRenderTarget === 'function') r.setRenderTarget(prev ?? null);
       entry.done?.();
     }
     if (!ok) return;

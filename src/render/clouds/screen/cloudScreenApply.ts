@@ -10,7 +10,7 @@
  * Invariants: the full-res texture is recreated on drawing-buffer resize and the texture node's
  * value is repointed; the quad samples row 0 as top via vec2(uv.x, 1-uv.y) like postSystemWebGpu's
  * passMaterial; depthTest/depthWrite off so scene depth stays for fog; blend is ONE dst*T + cloud.
- * How to change safely: keep the Apply block (112 B: 3 vec4 + mat4) in lockstep with
+ * How to change safely: keep the Apply block (APPLY_BYTES) in lockstep with
  * webgpuApply.wgsl and the blend factors as the premultiplied-over formula or clouds double-darken. */
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial, StorageTexture } from 'three/webgpu';
@@ -24,6 +24,9 @@ import applySrc from '../../../shaders/cloudlab/webgpuApply.wgsl?raw';
 import commonSrc from '../../../shaders/cloudlab/webgpuCommon.wgsl?raw';
 import skyDeclSrc from '../../../shaders/cloudlab/webgpuApplySkyDecl.wgsl?raw';
 import skySrc from '../../../shaders/cloudlab/webgpuSky.wgsl?raw';
+import fogSrc from '../../../shaders/cloudlab/webgpuValleyFog.wgsl?raw';
+import { U } from '../../shared/uniforms';
+import { fogNoise, packFog, shoreMap } from './valleyFog';
 import { HAZE_V1, hazeSigma } from '../../../config/haze';
 import { urlParam } from '../../../core/urlQuery';
 
@@ -42,10 +45,10 @@ function liftDecl(src: string, head: string, end: string): string {
   return src.slice(i, j + end.length);
 }
 const APPLY_SHADER = [screenCommonSrc, liftDecl(commonSrc, 'struct Trace {', '};'),
-  liftDecl(commonSrc, 'fn sstep(', '\n}'), skyDeclSrc, skySrc, applySrc].join('\n');
+  liftDecl(commonSrc, 'fn sstep(', '\n}'), skyDeclSrc, skySrc, applySrc, fogSrc].join('\n');
 const WORKGROUP = 8;
 const RING_W = 256; // webgpuApply.wgsl RING_W
-const APPLY_BYTES = 144; // Apply { res, cam, camWorld, sunDir vec4, invViewProj mat4, haze vec4 }
+const APPLY_BYTES = 224; // Apply { res, cam, camWorld, sunDir vec4, invViewProj mat4, haze, fogA, fogB, smokeA, smokeB, high vec4 }
 type TexNode = Node<'vec4'> & { sample(coord: Node<'vec2'>): Node<'vec4'> };
 
 /* The blend quads sit on the far plane (frag depth 1) and depth-test against the MSAA
@@ -76,6 +79,9 @@ export class CloudScreenApply {
   private readonly ringPipe: GPUComputePipeline;
   private readonly ringLay: GPUBindGroupLayout;
   private readonly ringTex: GPUTexture;
+  private readonly fogTex: GPUTexture;
+  private readonly fogSamp: GPUSampler;
+  private readonly shore: ReturnType<typeof shoreMap>;
   private ringBind: GPUBindGroup | null = null;
   private readonly layout: GPUBindGroupLayout;
   private readonly uBuf: GPUBuffer;
@@ -100,7 +106,7 @@ export class CloudScreenApply {
   private lastFull: GPUTexture | null = null;
   private lastTrace: GPUBuffer | null = null;
 
-  constructor(renderer: WebGPURenderer, device: GPUDevice) {
+  constructor(renderer: WebGPURenderer, device: GPUDevice, private readonly cells: GPUTexture, private readonly cellSamp: GPUSampler) {
     this.renderer = renderer;
     this.device = device;
     this.layout = applyLayout(device);
@@ -118,6 +124,9 @@ export class CloudScreenApply {
       size: { width: RING_W, height: 1 }, format: 'rgba16float',
       usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING
     });
+    this.fogTex = fogNoise(device);
+    this.shore = shoreMap(device);
+    this.fogSamp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear' });
     this.uBuf = device.createBuffer({
       size: APPLY_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
@@ -179,6 +188,11 @@ export class CloudScreenApply {
           { binding: 10, resource: this.geomGpu.createView() },
           { binding: 11, resource: { buffer: traceBuf } },
           { binding: 13, resource: this.ringTex.createView() },
+          { binding: 14, resource: this.fogTex.createView() },
+          { binding: 15, resource: this.fogSamp },
+          { binding: 16, resource: this.shore.tex.createView() },
+          { binding: 17, resource: this.cells.createView({ dimension: '3d' }) },
+          { binding: 18, resource: this.cellSamp },
         ]
       });
       this.ringBind = this.device.createBindGroup({
@@ -192,13 +206,15 @@ export class CloudScreenApply {
         ]
       });
     }
-    const u = new Float32Array(36);
+    const u = new Float32Array(APPLY_BYTES / 4);
     u.set([fullW, fullH, halfW, halfH], 0);
     u.set([near, far, debugPath ? 1 : 0, 0], 4);
     u.set([camWorld.x, camWorld.y, camWorld.z, 0], 8);
     u.set([sunDir.x, sunDir.y, sunDir.z, 0], 12);
     u.set(invViewProj.elements, 16);
     u.set([hazeSigma(sunDir.y) * HAZE_DBG.k, HAZE_DBG.h ?? HAZE_V1.heightM, HAZE_V1.baseY, 0], 32);
+    this.shore.update();
+    u.set(packFog(U.uTime.value), 36);
     this.device.queue.writeBuffer(this.uBuf, 0, u.buffer as ArrayBuffer);
     const enc = this.device.createCommandEncoder();
     const rp = enc.beginComputePass();
@@ -221,6 +237,8 @@ export class CloudScreenApply {
     this.timer.dispose();
     this.uBuf.destroy();
     this.ringTex.destroy();
+    this.fogTex.destroy();
+    this.shore.tex.destroy();
     for (const m of this.materials) m.dispose();
     this.fullTex.dispose();
     this.geomTex.dispose();

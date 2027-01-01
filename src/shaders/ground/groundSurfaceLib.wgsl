@@ -117,11 +117,44 @@ fn gsHexIf(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd
 	return r;
 }
 
+/** A cell's own rotation. */
+fn gsTurn(cell: vec2<f32>, turn: f32) -> mat2x2<f32> {
+	let a = (fract(cell.x * 7.31 + cell.y * 3.17) * 2.0 - 1.0) * turn;
+	return mat2x2<f32>(cos(a), sin(a), -sin(a), cos(a));
+}
+/** How far the cells of a slope's rock turn: beds dip this way and that, lava has no way up. */
+fn gsRockTurn(bedded: f32) -> f32 { return mix(3.14159, 0.5, bedded); }
+/** gsHex with every cell turned by its own angle, up to `turn` radians either way: blocks of a scan laid the same way
+ * up in every cell line up in courses, like a brick wall. */
+fn gsHexTurn(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd: sampler,
+	uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32, colour: bool, turn: f32) -> GsTex {
+	let g = gsCells(uv);
+	var w = g.w * g.w * g.w;
+	w = w * w;
+	w = max(w / (w.x + w.y + w.z) - 0.07, vec3(0.0));
+	w = w / (w.x + w.y + w.z);
+	var r: GsTex;
+	for (var k = 0; k < 3; k++) {
+		if (w[k] <= 0.0) { continue; }
+		let cell = select(select(g.c, g.b, k == 1), g.a, k == 0);
+		let m = gsTurn(cell, turn);
+		let o = m * uv + cell;
+		let x = m * gx;
+		let y = m * gy;
+		if (colour) { r.a += w[k] * textureSampleGrad(ta, sa, o, layer, x, y).rgb; }
+		let d = textureSampleGrad(td, sd, o, layer, x, y).rgb;
+		r.d += w[k] * vec3(vec2(d.x * 2.0 - 1.0, 1.0 - d.y * 2.0) * m, d.z); // v * m turns the bump back
+	}
+	r.a = pow(r.a, vec3(2.2));
+	return r;
+}
+
 /** Height only, two taps at two unrelated sizes: the lie of whole crags. */
-fn gsCrag(td: texture_2d_array<f32>, sd: sampler, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32) -> f32 {
+fn gsCrag(td: texture_2d_array<f32>, sd: sampler, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, rock: vec4<f32>) -> f32 {
+	let layer = i32(rock.x);
 	let a = textureSampleGrad(td, sd, uv, layer, gx, gy).b;
 	let b = textureSampleGrad(td, sd, uv.yx * 0.37 + 0.31, layer, gx.yx * 0.37, gy.yx * 0.37).b;
-	return (a + b - 0.66) / 0.19;
+	return (a + b - 2.0 * rock.y) / (1.46 * rock.z);
 }
 
 /** Open ground between the grass: gravelly earth, stony earth, black sand by district,
@@ -194,6 +227,9 @@ fn gsBare(slopeDeg: f32, crag: f32, h2: f32, big: f32, moist: f32, drain: f32) -
 		- (moist - 0.4) * 1.3 - drain * 0.8;
 }
 
+/** Share of the z facing (0..1) from the z share of a slope's direction. */
+fn gsFacing(z: f32) -> f32 { return smoothstep(0.38, 0.62, z); }
+
 /** The slope's own plane, metres: across = z (wz 0) or x (wz 1), up = height undone of the
  * slope's stretch, dipping and bending like real beds. */
 fn gsFace(world: vec3<f32>, wz: f32) -> vec2<f32> {
@@ -202,8 +238,8 @@ fn gsFace(world: vec3<f32>, wz: f32) -> vec2<f32> {
 	return vec2(across, world.y * 1.5 + across * GS_DIP + bend);
 }
 
-/** gsHex's height alone, nearest cell, fixed mip. */
-fn gsHexLod(td: texture_2d_array<f32>, sd: sampler, uv: vec2<f32>, layer: i32, lod: f32) -> f32 {
+/** gsHexTurn's height alone, nearest cell, fixed mip. */
+fn gsHexLod(td: texture_2d_array<f32>, sd: sampler, uv: vec2<f32>, layer: i32, lod: f32, turn: f32) -> f32 {
 	let q = uv * 1.35;
 	let st = vec2(q.x - 0.57735027 * q.y, 1.15470054 * q.y);
 	let b = floor(st);
@@ -218,5 +254,58 @@ fn gsHexLod(td: texture_2d_array<f32>, sd: sampler, uv: vec2<f32>, layer: i32, l
 		if (1.0 - f.y > -t && 1.0 - f.y > 1.0 - f.x) { c = b + vec2(1.0, 0.0); }
 		else if (1.0 - f.x > -t) { c = b + vec2(0.0, 1.0); }
 	}
-	return textureSampleLevel(td, sd, uv + gsHash(c), layer, lod).b;
+	let cell = gsHash(c);
+	return textureSampleLevel(td, sd, gsTurn(cell, turn) * uv + cell, layer, lod).b;
+}
+
+/** Open volcanic sand: brown old sand, near-black fresh ash (`dark` 0..1); `c` = the place's colours. No part repeats:
+ * the scan is laid in random pieces, everything larger is laid by wind and water over the world's own noise. */
+fn gsAsh(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd: sampler,
+	p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, share: f32, dark: f32, c: mat3x3<f32>, viewZ: f32) -> GsSoil {
+	var r: GsSoil;
+	let w = GS_LIE_TILE;
+	let wideLie = smoothstep(400.0, 1400.0, viewZ);
+	var lie: GsTex;
+	lie.d = vec3(0.0, 0.0, 0.38);
+	lie.a = vec3(0.155);
+	// only the ragged rim and the far view read it
+	if (share < 0.8 || wideLie > 0.0) { lie = gsHex(ta, sa, td, sd, p * w, gx * w, gy * w, GS_LIE); }
+	let mid = gsNoise(p / 46.0 + 3.3) * 0.65 + gsNoise(p / 11.0 + 7.1) * 0.35;
+	r.k = smoothstep(0.25, 0.85, share * 1.5 + (lie.d.z - 0.38) * 0.5 + (mid - 0.5) * 0.45);
+	let sheet = gsNoise(p / 260.0 + 12.0) * 0.6 + mid * 0.4;
+	let old = mix(c[0], c[1], smoothstep(0.25, 0.75, sheet));
+	// wind sorts the ash: paler dust in long thin sheets over the black
+	let fresh = c[2] * mix(0.85, 1.7, smoothstep(0.5, 0.85, sheet));
+	var col = mix(old, fresh, smoothstep(0.1, 0.9, dark + (mid - 0.5) * 0.9 * (1.0 - abs(dark * 2.0 - 1.0))));
+	let close = 1.0 - smoothstep(20.0, 55.0, viewZ);
+	let t = GS_ASH_TILE;
+	var g: GsTex;
+	g.a = vec3(GS_ASH_GRAIN_LUM);
+	if (close > 0.0) { g = gsHex(ta, sa, td, sd, p * t, gx * t, gy * t, GS_ASH_GRAIN); }
+	col *= mix(1.0, clamp(gsLum(g.a) / GS_ASH_GRAIN_LUM, 0.5, 1.7), close * 0.7);
+	// the scan read very large is the lie of the land from far off; nearer, its stones would be paving
+	col *= pow(clamp(gsLum(lie.a) / 0.155, 0.4, 1.9), 0.3 * wideLie);
+	// between foot and horizon the same grain again, 38 m wide: drifts and washed-out ground, sharp at any height;
+	// the lie of the land takes over where it gets too small to see
+	let far = smoothstep(25.0, 90.0, viewZ) * (1.0 - smoothstep(1000.0, 1800.0, viewZ));
+	var drift: GsTex;
+	drift.a = vec3(GS_ASH_GRAIN_LUM);
+	if (far > 0.0) { drift = gsHex(ta, sa, td, sd, p / 38.0, gx / 38.0, gy / 38.0, GS_ASH_GRAIN); }
+	col *= mix(1.0, pow(clamp(gsLum(drift.a) / GS_ASH_GRAIN_LUM, 0.45, 1.9), 0.8), far);
+	// wind ripples: small broken fields, each with its own width and strength, most of the sand without
+	let calm = 1.0 - smoothstep(8.0, 26.0, viewZ);
+	var blown = 0.0;
+	if (calm > 0.0) { blown = calm * smoothstep(0.52, 0.72, gsNoise(p / 14.0 + 51.0)) * smoothstep(0.2, 0.62, gsNoise(p / 2.1 + 17.0)); }
+	var rip = vec2(0.0);
+	if (blown > 0.0) {
+		let bend = (gsNoise(p / 1.3) - 0.5) * 0.5 + (gsNoise(p / 4.1 + 4.0) - 0.5) * 2.4 + (gsNoise(p / 15.0 + 9.0) - 0.5) * 13.0;
+		let a = 6.2831853 * (dot(p, vec2(0.82, 0.57)) + bend) / 0.23;
+		// a long windward back, a short lee
+		let crest = sin(a + 0.55 * sin(a));
+		rip = vec2(0.82, 0.57) * cos(a) * 0.14 * blown;
+		col *= 1.0 + 0.06 * crest * blown;
+	}
+	r.col = col;
+	r.n = g.d.xy * 0.5 * close + lie.d.xy * 0.3 * wideLie + drift.d.xy * 0.35 * far + rip;
+	return r;
 }

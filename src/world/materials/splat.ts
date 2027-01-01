@@ -355,7 +355,7 @@ export interface FieldProbe {
  * canopy cut is about what stands there, not about which texture wins, and the
  * shader applies the same cut before its own warp. */
 export function queryAt(
-  height: Pick<HeightField, 'heightAt'>,
+  height: Pick<HeightField, 'heightAt' | 'clearAt' | 'bandM'>,
   fields: FieldProbe,
   x: number,
   z: number,
@@ -385,17 +385,19 @@ export function queryAt(
       ? fields.groundMoisture(x, z, veg)
       : fields.moistureAt(x, z, undefined, h0);
   const w = warpQuery(
-    { slopeDeg, heightM: h0, curvature, moisture, ...(veg === undefined ? {} : { vegMoisture: veg }) },
+    { slopeDeg, heightM: height.bandM?.(h0) ?? h0, curvature, moisture, ...(veg === undefined ? {} : { vegMoisture: veg }) },
     x,
     z,
     cfg
   );
+  const sand = height.clearAt?.(x, z) ?? 0;
   return {
     slopeDeg: w.slopeDeg,
     heightM: w.heightM,
     curvature: w.curvature,
     moisture: w.moisture,
     ...(w.vegMoisture === undefined ? {} : { vegMoisture: w.vegMoisture }),
-    forest: fields.forestAt(x, z, slopeDeg, h0)
+    forest: fields.forestAt(x, z, slopeDeg, h0),
+    ...(sand > 0 ? { sand } : {})
   };
 }

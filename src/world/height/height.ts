@@ -78,6 +78,7 @@ import { StrataV1 } from './strata';
 import { CUT_FULL, CUT_LOW, CUT_MID, cutMask, LOD_STEP_DIVISOR, type HeightCut } from './cuts';
 import { sampleCutsInto, sampleGridInto } from './heightGrid';
 import { type DemMap } from '../dem/demMap';
+import { bandHeight } from '../earth/climate';
 import { DEM_V1 } from '../../config/dem';
 
 /** The three R2 cut channels, in texture order (r = full, g = mid, b = low). */
@@ -227,6 +228,12 @@ export class HeightV1 {
     const w = dem.weight(x, z);
     return w <= 0 ? 0 : w * dem.drainageAt(x, z);
   }
+
+  clearAt(x: number, z: number): number { return this.dem?.land?.clearAt(x, z) ?? 0; }
+  fieldsAt(x: number, z: number): number { return this.dem?.land?.fieldsAt(x, z) ?? 0; }
+  paintAt(x: number, z: number): number { return this.dem?.land?.paintAt(x, z) ?? 0; }
+  treesAt(x: number, z: number): number { return this.dem?.land?.treesAt(x, z) ?? -1; }
+  bandM(h: number): number { return bandHeight(h, this.dem?.land?.bandScale ?? 1); }
 
   /** Full field (macro + terraces + walkable detail) in one cut. Reads `lastC`
    * immediately after `macroCutAt`, so a caller that evaluates neighbours cannot
@@ -405,6 +412,13 @@ export interface HeightField {
   /** Drainage-line strength 0..1 (world/dem/drainage.ts); optional - a field with
    * no survey has no derived channels and reads 0. */
   drainageAt?(x: number, z: number): number;
+  /** What the place's land says (world/earth/cover.ts): open sand 0..1; trees 0..1 or -1 = unknown; a height
+   * as the home country's height bands count it (climate.ts). Absent = no sand, unknown, the height itself. */
+  clearAt?(x: number, z: number): number;
+  fieldsAt?(x: number, z: number): number;
+  paintAt?(x: number, z: number): number;
+  treesAt?(x: number, z: number): number;
+  bandM?(h: number): number;
 }
 
 /** Shortest octave wavelength of a term with base wavelength `w` and `n`

@@ -28,8 +28,9 @@ struct Apply {
   cam: vec4f,        // near m, far m, debugPath, 0
   camWorld: vec4f,   // world eye xyz, 0
   sunDir: vec4f,     // astronomical sun direction xyz, 0
-  invViewProj: mat4x4f,
+  invViewProj: mat4x4f, // clip -> world metres from the eye
   haze: vec4f,       // sigma0 1/m (0 = off), heightM, baseY m, 0 (config/haze.ts)
+  fogA: vec4f, fogB: vec4f, smokeA: vec4f, smokeB: vec4f, high: vec4f, // webgpuValleyFog.wgsl
 };
 
 @group(0) @binding(0) var<uniform> uApply: Apply;
@@ -48,27 +49,31 @@ struct Apply {
 @group(0) @binding(10) var outGeom: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(13) var hazeRing: texture_2d<f32>; // `ring` output, RING_W x 1
 
+// Haze from the base up to height h (in scale heights); below the base the air is as thick as at it.
+fn hazeSum(h: f32) -> f32 { return select(1.0 - exp(-h), h, h < 0.0); }
+
 // (e) Aerial perspective on a geometry sample: Beer-Lambert through an exponential height
 // profile sigma(y) = sigma0 exp(-(y - baseY)/H); colour = horizonAir() (sky + cloud as drawn).
 // Returns (inscatter rgb, transmittance).
 fn hazeAt(px: vec2i, fw: i32, fh: i32, d: f32) -> vec4f {
   let sigma0 = uApply.haze.x;
-  if (sigma0 <= 0.0 || d >= 0.99999) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+  if (sigma0 <= 0.0 || d >= SKY_D) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   let ndc = vec4f((vec2f(f32(px.x), f32(px.y)) + 0.5) /
     vec2f(f32(fw), f32(fh)) * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), d, 1.0);
   let wp = uApply.invViewProj * ndc;
-  let p = wp.xyz / wp.w;
   let eye = uApply.camWorld.xyz;
-  let seg = p - eye;
+  let seg = wp.xyz / wp.w;
   let dist = length(seg);
   let H = max(uApply.haze.y, 1.0);
   let ya = (eye.y - uApply.haze.z) / H;
   let dy = seg.y / H;
-  var prof = exp(-ya);
-  if (abs(dy) > 1e-3) { prof = (exp(-ya) - exp(-(ya + dy))) / dy; }
+  var prof = exp(-max(ya, 0.0));
+  if (abs(dy) > 1e-3) { prof = (hazeSum(ya + dy) - hazeSum(ya)) / dy; }
   let T = exp(-sigma0 * dist * prof);
   let rd = seg / max(dist, 1e-3);
-  return vec4f(horizonAir(rd) * (1.0 - T), T);
+  // near haze takes the light of the whole horizon, far land the sky right behind it
+  let air = mix(horizonAir(rd), skyAir(rd, normalize(uApply.sunDir.xyz)), smoothstep(0.25, 0.7, dist / uApply.cam.y));
+  return vec4f(air * (1.0 - T), T);
 }
 
 // The colour the world dissolves into: the SKY AS DRAWN (dome + traced cloud map) just above
@@ -81,9 +86,11 @@ fn horizonAir(rd: vec3f) -> vec3f {
   return textureSampleLevel(hazeRing, mapSamp, vec2f(u, 0.5), 0.0).rgb;
 }
 
-// Premultiplied (cloud behind the haze): rgb*T + inscatter, a*T.
-fn behindHaze(c: vec4f, hz: vec4f) -> vec4f {
-  return vec4f(c.rgb * hz.w + hz.rgb, c.a * hz.w);
+// The cloud in front stays as the sky's clouds are (they carry their own air); what lies behind it
+// is hazed, and by the share `end` it has become the sky this very ray would show without it.
+fn behindCloud(c: vec4f, hz: vec4f, end: f32, rd: vec3f) -> vec4f {
+  let air = skyAir(rd, normalize(uApply.sunDir.xyz));
+  return vec4f(c.rgb + c.a * mix(hz.rgb, air, end), c.a * hz.w * (1.0 - end));
 }
 
 // Horizon ring: RING_W azimuth bins; each bin is a dense Gaussian (sigma 15 deg) over azimuth of
@@ -128,7 +135,7 @@ fn viewDir(px: vec2i, fw: i32, fh: i32) -> vec3f {
   let ndc = vec4f((vec2f(f32(px.x), f32(px.y)) + 0.5) /
     vec2f(f32(fw), f32(fh)) * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 1.0, 1.0);
   let wf = uApply.invViewProj * ndc;
-  return normalize(wf.xyz / wf.w - uApply.camWorld.xyz);
+  return normalize(wf.xyz / wf.w);
 }
 
 // Equirect Cloud Lab map lookup; matches cloudLabUV() in lib/clouds.glsl.
@@ -177,6 +184,29 @@ fn gapSkyCloud(i0: vec2i, f: vec2f, lim: vec2i, px: vec2i, fw: i32, fh: i32) -> 
   return mapCloud(px, fw, fh);
 }
 
+// Whether the 4 x 4 half-res texels round a pixel are all sky: then a cloud's edge can be drawn with the cubic
+// filter, which has none of the steps a stretched bilinear edge shows.
+fn skyAround(i0: vec2i, lim: vec2i) -> bool {
+  for (var k = 0; k < 16; k += 1) {
+    if (halfAt(halfZ, i0 + vec2i((k & 3) - 1, (k >> 2) - 1), lim).y < 1e8) { return false; }
+  }
+  return true;
+}
+
+fn crispEdge(soft: vec4f, c: mat4x4f, i0: vec2i, f: vec2f, lim: vec2i) -> vec4f {
+  let lo = min(min(c[0], c[1]), min(c[2], c[3]));
+  let hi = max(max(c[0], c[1]), max(c[2], c[3]));
+  if (hi.a - lo.a <= 0.04 || !skyAround(i0, lim)) { return soft; }
+  return clamp(sampleCatmull(cloudCol, (f + 0.5) / uApply.res.zw, uApply.res.zw, lim), lo, hi);
+}
+
+// Cloud entry depth of the neighbour nearest in depth, the first of equals.
+fn nearestEntry(e: vec4f, entry: vec4f, eMin: f32) -> f32 {
+  if (e.x == eMin) { return entry.x; }
+  if (e.y == eMin) { return entry.y; }
+  return select(entry.w, entry.z, e.z == eMin);
+}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let px = vec2i(i32(gid.x), i32(gid.y));
@@ -187,10 +217,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let f = (vec2f(f32(px.x), f32(px.y)) + 0.5) * 0.5 - vec2f(0.5);
   let i0 = vec2i(floor(f));
   let w = fract(f);
-  let p00 = i0;
-  let p10 = i0 + vec2i(1, 0);
-  let p01 = i0 + vec2i(0, 1);
-  let p11 = i0 + vec2i(1, 1);
+  let p00 = i0; let p10 = i0 + vec2i(1, 0); let p01 = i0 + vec2i(0, 1); let p11 = i0 + vec2i(1, 1);
   let w00 = (1.0 - w.x) * (1.0 - w.y);
   let w10 = w.x * (1.0 - w.y);
   let w01 = (1.0 - w.x) * w.y;
@@ -205,17 +232,21 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   var dGeo = 1.0;
   for (var s = 0; s < 4; s += 1) {
     let ds = textureLoad(sceneDepth, px, s);
-    if (ds >= 0.99999) { skyN += 1.0; }
+    if (ds >= SKY_D) { skyN += 1.0; }
     dGeo = min(dGeo, ds);
   }
   let fSky = skyN * 0.25;
   let viewZKm = viewZFromDepth(dGeo, uApply.cam.x, uApply.cam.y) / 1000.0;
 
   // (b) skyCloud: sky-class bilinear, else equirect map along this view ray.
-  let s00 = select(0.0, 1.0, halfAt(halfZ, p00, lim).y >= 1e8);
-  let s10 = select(0.0, 1.0, halfAt(halfZ, p10, lim).y >= 1e8);
-  let s01 = select(0.0, 1.0, halfAt(halfZ, p01, lim).y >= 1e8);
-  let s11 = select(0.0, 1.0, halfAt(halfZ, p11, lim).y >= 1e8);
+  let z00 = halfAt(halfZ, p00, lim);
+  let z10 = halfAt(halfZ, p10, lim);
+  let z01 = halfAt(halfZ, p01, lim);
+  let z11 = halfAt(halfZ, p11, lim);
+  let s00 = select(veil(c00.a, z00.x, z00.y), 1.0, z00.y >= 1e8);
+  let s10 = select(veil(c10.a, z10.x, z10.y), 1.0, z10.y >= 1e8);
+  let s01 = select(veil(c01.a, z01.x, z01.y), 1.0, z01.y >= 1e8);
+  let s11 = select(veil(c11.a, z11.x, z11.y), 1.0, z11.y >= 1e8);
   let sumS = w00 * s00 + w10 * s10 + w01 * s01 + w11 * s11;
   let skyIsMap = sumS < 1e-6;
   var skyCloud: vec4f;
@@ -224,33 +255,23 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   } else {
     skyCloud = (c00 * (w00 * s00) + c10 * (w10 * s10) +
       c01 * (w01 * s01) + c11 * (w11 * s11)) / sumS;
+    skyCloud = crispEdge(skyCloud, mat4x4f(c00, c10, c01, c11), i0, f, lim);
   }
 
   // (c) geomCloud: no cloud outside the layer when nearer than cloud entry;
-  // otherwise the bilateral fog path (10 % depth tolerance).
-  let z00 = halfAt(halfZ, p00, lim);
-  let z10 = halfAt(halfZ, p10, lim);
-  let z01 = halfAt(halfZ, p01, lim);
-  let z11 = halfAt(halfZ, p11, lim);
-  let l00 = z00.y;
-  let l10 = z10.y;
-  let l01 = z01.y;
-  let l11 = z11.y;
+  // otherwise the bilateral fog path (10 % depth tolerance, or a cloud that hides the land anyway).
+  let l00 = z00.y; let l10 = z10.y; let l01 = z01.y; let l11 = z11.y;
   let tol = 0.10 * viewZKm;
-  var a00 = w00 * select(1.0, 0.0, abs(l00 - viewZKm) > tol);
-  var a10 = w10 * select(1.0, 0.0, abs(l10 - viewZKm) > tol);
-  var a01 = w01 * select(1.0, 0.0, abs(l01 - viewZKm) > tol);
-  var a11 = w11 * select(1.0, 0.0, abs(l11 - viewZKm) > tol);
+  var a00 = w00 * select(1.0, veil(c00.a, z00.x, min(l00, viewZKm)), abs(l00 - viewZKm) > tol);
+  var a10 = w10 * select(1.0, veil(c10.a, z10.x, min(l10, viewZKm)), abs(l10 - viewZKm) > tol);
+  var a01 = w01 * select(1.0, veil(c01.a, z01.x, min(l01, viewZKm)), abs(l01 - viewZKm) > tol);
+  var a11 = w11 * select(1.0, veil(c11.a, z11.x, min(l11, viewZKm)), abs(l11 - viewZKm) > tol);
   let e00 = abs(l00 - viewZKm);
   let e10 = abs(l10 - viewZKm);
   let e01 = abs(l01 - viewZKm);
   let e11 = abs(l11 - viewZKm);
   let eMin = min(min(e00, e10), min(e01, e11));
-  // Cloud entry depth of the nearest-depth neighbour.
-  var entryKm = z00.w;
-  if (e10 == eMin && e00 != eMin) { entryKm = z10.w; }
-  if (e01 == eMin && e00 != eMin && e10 != eMin) { entryKm = z01.w; }
-  if (e11 == eMin && e00 != eMin && e10 != eMin && e01 != eMin) { entryKm = z11.w; }
+  let entryKm = nearestEntry(vec4f(e00, e10, e01, e11), vec4f(z00.w, z10.w, z01.w, z11.w), eMin);
   let geomNone = entryKm > 0.001 && viewZKm < entryKm;
   var geomIsFog = false;
   var geomCloud: vec4f;
@@ -271,8 +292,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   // optional ?cloudDbg=path branch visualisation.
   if (uApply.cam.z > 0.5) {
     let geomCol = select(vec3f(0.9, 0.2, 0.2), vec3f(0.95, 0.9, 0.1), geomIsFog);
-    let skyCol = select(vec3f(0.2, 0.8, 0.2), vec3f(0.2, 0.2, 0.9), skyIsMap);
-    let dbg = select(geomCol, skyCol, fSky > 0.5);
+    let dbg = select(geomCol, select(vec3f(0.2, 0.8, 0.2), vec3f(0.2, 0.2, 0.9), skyIsMap), fSky > 0.5);
     textureStore(outFull, px, vec4f(dbg, 1.0));
     textureStore(outGeom, px, vec4f(dbg, 1.0));
     return;
@@ -286,6 +306,14 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
   // A3 step 4: the sun disc/glow is gated AFTER the edge mix (the bright disc is an edge
   // itself, and the edge ray's transmittance put a square sun back in a thick cloud).
-  textureStore(outFull, px, sunGate(skyOut, px, fw, fh));
-  textureStore(outGeom, px, behindHaze(geomCloud, hazeAt(px, fw, fh, dGeo)));
+  let rd = viewDir(px, fw, fh);
+  let gated = sunGate(skyOut, px, fw, fh);
+  if (fSky > 0.0) {
+    let high = highCloud(uApply.camWorld.xyz, rd);
+    let sky = vec4f(gated.rgb + gated.a * high.rgb, gated.a * high.a);
+    textureStore(outFull, px, airOver(sky, uApply.camWorld.xyz, rd, 1e9));
+  } else { textureStore(outFull, px, vec4f(0.0, 0.0, 0.0, 1.0)); }
+  let away = viewZKm / max(dot(rd, viewDir(vec2i(fw / 2, fh / 2), fw, fh)), 1e-3);
+  let land = behindCloud(geomCloud, hazeAt(px, fw, fh, dGeo), landEnd(away, rd.y, uApply.cam.y), rd);
+  textureStore(outGeom, px, airOver(land, uApply.camWorld.xyz, rd, away * 1000.0));
 }

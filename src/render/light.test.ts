@@ -40,6 +40,16 @@ describe('day factor', () => {
       expect(d).toBeLessThanOrEqual(1);
     }
   });
+  it('never jumps: the key light is out while it turns from the sun to the moon', () => {
+    let was: number[] | null = null;
+    for (let t = 0.2; t < 0.3; t += 0.0001) {
+      const u = updateLightState(t, cfg, sky, 0, makeTargets()), d = u.uKeyDir.value, c = u.uKeyColor.value;
+      const lit = [d.x, d.y, d.z].flatMap((v) => [v * c.r, v * c.b]);
+      if (was) for (let i = 0; i < lit.length; i++) expect(Math.abs(lit[i]! - was[i]!)).toBeLessThan(0.05);
+      was = lit;
+    }
+  });
+
   it('saturates at noon, sits at nightFloor deep at night, equals dayBias at the horizon', () => {
     expect(dayFactor(solarElevationSin(0.5, sky), cfg)).toBe(1);
     expect(dayFactor(solarElevationSin(0.0, sky), cfg)).toBe(cfg.nightFloor);

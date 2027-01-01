@@ -28,6 +28,7 @@
  * How to change safely: the sources are measured numbers (see the config file); a new
  *   one is a case in `resolve()` plus a row in FIX.1c's arm table. Nothing here is
  *   per-frame: the write happens once, at boot, before the first ground draw. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import { REAL_V1, realOn } from '../../config/realism';
 import { aerialArmsFrom, type AerialAlbedoSource } from '../../config/grass/aerial';
@@ -54,7 +55,7 @@ export const uAerialAlbedoK = { value: REAL_V1.grass.aerial.albedo.k };
 /** What this page will use: the URL arm wins over the config, junk = config. */
 function resolve(): { source: AerialAlbedoSource; k: number } {
   const cfg = REAL_V1.grass.aerial.albedo;
-  const arms = aerialArmsFrom(typeof window === 'undefined' ? '' : window.location.search);
+  const arms = aerialArmsFrom(typeof window === 'undefined' ? '' : pageSearch());
   return { source: arms.source ?? cfg.source, k: arms.k ?? cfg.k };
 }
 

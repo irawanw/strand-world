@@ -15,6 +15,7 @@
  * it in their own checkpoints.
  * How to change safely: add the feature to `REAL_KILLS` (kills.ts) and wrap its shader term
  * FIRST, then ask for it here; never move a term out of the `#if`. */
+import { pageSearch } from '../../core/pageSearch';
 import { realDefaultsArmed, realOn } from '../../config/realism';
 import { killDefines, REAL_DEFAULT_KILLS, REAL_KILLS } from '../../debug/kills';
 import { urlParam } from '../../core/urlQuery';
@@ -45,7 +46,7 @@ function buildRealKillBag(withDefaults: boolean): Record<string, string> {
 }
 
 function realKillBag(): Readonly<Record<string, string>> {
-  const search = typeof window === 'undefined' ? '' : window.location.search;
+  const search = typeof window === 'undefined' ? '' : pageSearch();
   // realDefaultsArmed() is false both off-mode and with ?rkdef=0; with the URL in the key
   // that fully describes the bag, and it avoids adding another realOn() call in this file.
   const withDefaults = realDefaultsArmed();

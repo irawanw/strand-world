@@ -120,8 +120,7 @@ class CloudLabSystem implements System {
       const res = this.webgpuDevice?.screenResources();
       if (this.webgpu && res && cloudShadowMapUsed()) {
         this.shadowMap = new CloudShadowMap(this.webgpu, res);
-        bindCloudShadowMapTsl(this.shadowMap.texture(), CLOUD_LAB_V1.originX,
-          CLOUD_LAB_V1.originZ, this.shadowMap.halfExtentKm());
+        bindCloudShadowMapTsl(this.shadowMap.texture(), this.shadowMap.halfExtentKm());
       }
       this.loaded = true;
       this.setupScreen();
@@ -386,9 +385,9 @@ class CloudLabSystem implements System {
       if (!this.failed && this.loaded && this.hasLight) {
         this.updateScreen(cloud, this.sunKey, extinction);
         this.shadowMap?.update(new THREE.Vector3(CLOUD_LAB_V1.originX, CLOUD_LAB_V1.originY,
-          CLOUD_LAB_V1.originZ), U.uSunDir.value, extinction * 0.45);
+          CLOUD_LAB_V1.originZ), U.uSunDir.value, extinction * 0.45 * CLOUD_LAB_V1.shade, this.camera.position);
         const slots = this.shadowMap?.slots() ?? [0, 0.5];
-        syncCloudShadowMapTsl(this.shadowMap?.blend() ?? 1, slots[0], slots[1]);
+        syncCloudShadowMapTsl(this.shadowMap?.blend() ?? 1, slots, this.shadowMap?.centres());
       }
     } catch (error) {
       this.failed = true;

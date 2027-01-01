@@ -41,11 +41,11 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   for (var s = 0; s < 4; s += 1) { d = min(d, textureLoad(sceneDepth, px, s)); }
   let ndc = vec4f((vec2f(f32(px.x), f32(px.y)) + 0.5) /
     vec2f(f32(fw), f32(fh)) * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 1.0, 1.0);
-  let rd = worldRay(ndc, uScreen.invViewProj, uScreen.camWorld.xyz);
+  let rd = worldRay(ndc, uScreen.invViewProj);
   let viewZ = viewZFromDepth(d, uScreen.frame.y, uScreen.frame.z);
   let cosFwd = max(dot(rd, uScreen.camFwd.xyz), 1e-4);
   var tMaxKm = 1e9;
-  if (d < 0.99999) { tMaxKm = viewZ / cosFwd / 1000.0; }
+  if (d < SKY_D) { tMaxKm = rayEndKm(viewZ / cosFwd / 1000.0, rd.y, uScreen.frame.z); }
   let mu = clamp(dot(rd, uCommon.sun.xyz), -1.0, 1.0);
   let air = skyAir(rd, uTrace.astroSun.xyz);
   // Per-full-res-pixel stable jitter + 16-frame R2 cycle (A1).

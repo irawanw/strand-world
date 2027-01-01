@@ -39,6 +39,9 @@ export interface PtImpostorArrayResult { packs: LoadedPack[]; arrays: AtlasArray
 /** One layer: its L2-first lods, its species' maps and its picture's leaf brightness. */
 export interface ArrayVariant { lods: readonly PtLod[]; maps: PtWireMaps; leafGain?: number | undefined }
 
+/** Bakes under way at the same time; each holds three 2048^2 targets (~67 MB) until it is copied. */
+const AT_ONCE = 4;
+
 export async function bakePtImpostorArray(renderer: THREE.WebGLRenderer,
   variants: readonly ArrayVariant[], heightM: number): Promise<PtImpostorArrayResult | null> {
   const t0 = performance.now();
@@ -47,8 +50,14 @@ export async function bakePtImpostorArray(renderer: THREE.WebGLRenderer,
   let arrays: AtlasArrays | null = null;
   let srcMips = 0;
   try {
+    // a bake is a short burst of draws, then a long wait for its read-back behind the game's own frames: waits overlap
+    const waiting: ReturnType<typeof bakePtImpostor>[] = [];
     for (let v = 0; v < variants.length; v++) {
-      const baked = await bakePtImpostor(renderer, variants[v]!.lods, variants[v]!.maps, heightM, { leafGain: variants[v]!.leafGain });
+      for (let a = v + waiting.length; a < Math.min(variants.length, v + AT_ONCE); a++) {
+        waiting.push(bakePtImpostor(renderer, variants[a]!.lods, variants[a]!.maps, heightM, { leafGain: variants[a]!.leafGain }));
+        await new Promise((ok) => requestAnimationFrame(ok)); // one burst a frame
+      }
+      const baked = await waiting.shift()!;
       if (!baked) throw new Error(`variant ${v} bake failed`);
       const src = [baked.pack.albedo, baked.pack.normal, baked.pack.aux] as THREE.Texture[];
       const img = src[0]!.image as { width: number; height: number };

@@ -7,6 +7,7 @@
  * world/height/height.test.ts.
  * How to change safely: any edit re-sculpts every seed — bump the world
  * version (world/version.ts, P2.3) once caches exist. */
+import { WORLD_REACH } from '../lod/worldReach';
 
 export interface HeightV1Tuning {
   /** Lowest terrain: the deep sea floor, metres. */
@@ -286,8 +287,10 @@ export const ALIAS_V1 = {
 };
 
 export interface LodTuning {
-  /** Root quadtree node edge, metres (the whole playable world). */
+  /** Edge of the largest terrain squares, metres (as many as the view needs are laid side by side). */
   worldSizeM: number;
+  /** Ground is drawn this far from the camera, metres (the camera's far plane). */
+  reachM: number;
   /** Finest node edge, metres; vertex step = minSizeM / 64. */
   minSizeM: number;
   /** CDLOD split constant: split when camera dist < k * node size. */
@@ -298,6 +301,7 @@ export interface LodTuning {
 
 export const LOD_V1: LodTuning = {
   worldSizeM: 16384,
+  reachM: WORLD_REACH.ground,
   minSizeM: 64,
   k: 1.5625, // = detailRings ringsFor(200).lodK: 1 m vertices to 200 m
   skirtFactor: 0.125
@@ -354,6 +358,8 @@ export const GROUND_BUMP_V1 = {
 };
 
 export const TERRAIN_RENDER = {
+  /** A tile that takes over from its parent turns into itself over this long, ms. */
+  arriveMs: 1400,
   /** Tiles applied per frame. A
    * tile costs FIVE GL uploads; the old 4/frame burst was the 101-135 ms terrain
    * frame the `?split=1` run measured, and a burst is also what fills the GPU
@@ -376,10 +382,9 @@ export const TERRAIN_RENDER = {
   idleEvictSeconds: 1.5
 };
 
-/** Camera/player stay this far inside the world edge (metres, P1.5b): the
- * edge is a floating cliff; being clamped short of it keeps every view a
- * valid interior-terrain shot. */
-export const WORLD_EDGE_MARGIN_M = 200;
+/** How far from its start a journey may go, metres: past this a shader's 32-bit coordinates get coarser
+ * than 16 mm. A new start (`?at=`) begins a new frame. */
+export const WORLD_REACH_M = 200_000;
 
 /** User 12-28 "still no bump in foot ground (pls not just texture)": the 5 m hummock
  * scan above measured rms 3 cm / peak +-11 cm on grass ground - flat to the eye. This

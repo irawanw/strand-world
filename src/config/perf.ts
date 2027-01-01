@@ -27,11 +27,17 @@ export interface RebuildTuning {
   floorCells: number;
   /** ms of past-deadline rebuild work the WHOLE frame may spend. */
   floorBudgetMs: number;
+  /** Camera speed, m/s, above which both budgets shrink in step with it, down to `leastShare`: plants the
+   * camera passes within a second are not worth a frame. Walking and plain flight stay below it. */
+  fullToMps: number;
+  leastShare: number;
 }
 
 export const REBUILD_V1: RebuildTuning = {
   budgetMs: 4, // ms/frame; the flight p95 gate is 20 ms, rebuilds stay well under
   floorCells: 2, // per stream per frame, bounded by floorBudgetMs below
-  floorBudgetMs: 12 // ~one expensive cell + slack: keeps the worst frame under
+  floorBudgetMs: 12, // ~one expensive cell + slack: keeps the worst frame under
   // one 60 Hz period (16.7 ms of budget + 12 ms floor ~= 28 ms < 33.3 ms)
+  fullToMps: 80,
+  leastShare: 0.25
 };

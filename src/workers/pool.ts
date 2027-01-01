@@ -86,6 +86,14 @@ export class WorkerPool<TRes = unknown, TProgress = unknown> {
     }
   }
 
+  /** One control message to every worker, `gapMs` apart so they do not all pay for it at once. */
+  broadcast(message: unknown, gapMs = 0): void {
+    this.slots.forEach((s, k) => {
+      if (k === 0 || gapMs <= 0) s.worker.postMessage(message);
+      else setTimeout(() => { if (!this.disposed) s.worker.postMessage(message); }, k * gapMs);
+    });
+  }
+
   /** Enqueue a request; resolves with the worker payload. Never blocks. */
   submit(task: TaskSpec<unknown, TProgress>): Promise<TRes> {
     if (this.disposed) return Promise.reject(new Error('pool disposed'));

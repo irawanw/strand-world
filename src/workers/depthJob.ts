@@ -16,6 +16,8 @@
  * How to change safely: keep the payload transferable (the worker posts
  * `data.buffer`); if the request grows, add the fields to the worker's envelope in
  * `depth.worker.ts` too. */
+import { wrapAxis } from '../core/wrap';
+import type { HeightField } from '../world/height/height';
 import { createHeightField } from '../world/height/createField';
 import { bakeDepthWindow } from '../world/depth/depthField';
 import type { DemMap } from '../world/dem/demMap';
@@ -32,6 +34,8 @@ export interface DepthRequest {
   extentM: number;
   /** Texel edge count. */
   n: number;
+  /** The map repeats (core/wrap.ts): texel centres on the frame's own lattice. */
+  wrap?: boolean;
 }
 
 export interface DepthBake {
@@ -48,6 +52,7 @@ export interface DepthBake {
 /** One synchronous bake. `dem` null = the pure procedural field (DEM_V1 off). */
 export function runDepthJob(req: DepthRequest, dem: DemMap | null): DepthBake {
   const field = createHeightField(req.seed, dem);
+  if (req.wrap) return wrapped(req, field);
   const w = bakeDepthWindow(field, req.seaLevelM, req.centreX, req.centreZ, req.extentM, req.n);
   return {
     centreX: w.centreX,
@@ -57,4 +62,11 @@ export function runDepthJob(req: DepthRequest, dem: DemMap | null): DepthBake {
     data: w.data,
     ms: 0
   };
+}
+
+function wrapped(req: DepthRequest, field: HeightField): DepthBake {
+  const { n, extentM, centreX, centreZ } = req, xs = wrapAxis(n, extentM, centreX), zs = wrapAxis(n, extentM, centreZ);
+  const data = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data[j * n + i] = req.seaLevelM - field.heightAt(xs[i]!, zs[j]!);
+  return { centreX, centreZ, extentM, n, data, ms: 0 };
 }

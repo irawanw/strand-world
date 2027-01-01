@@ -32,7 +32,8 @@ describe('CP12-C claim cap', () => {
         sites[i * 6 + 3] = 0;
         sites[i * 6 + 4] = 1;
       }
-      const pool = new PtPool(bands, sites, [2, 20, 24], 1000, 35, 60);
+      const near = (_x: number, _z: number, _r: number, out: number[]): void => { for (let i = 0; i < n; i++) out.push(i); };
+      const pool = new PtPool(bands, { records: sites, version: 0, near }, [2, 20, 24], 1000, 35, 60);
       const cam = new THREE.Vector3(0, 6, 0); // siteDist = |x| along the row
       expect(pool.refresh(cam)).toBe(true);
       // base 60 -> 28 sites; 3 m steps down to 42 m -> 19 sites

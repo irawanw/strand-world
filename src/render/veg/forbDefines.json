@@ -1,10 +1,12 @@
 {
   "base": {
+    "CLOUD_VOLUME_ONLY": "",
     "REAL_SHADOW": "",
     "SHADOW_PCF": "5",
     "SHADOW_VEG_PCF": "1"
   },
   "pair": {
+    "CLOUD_VOLUME_ONLY": "",
     "REAL_SHADOW": "",
     "SHADOW_PCF": "5",
     "SHADOW_VEG_PCF": "1"

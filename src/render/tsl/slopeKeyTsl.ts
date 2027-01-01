@@ -18,60 +18,23 @@
  * ratio 1; vertex callers sample mip 0 explicitly (no derivatives in a vertex stage).
  * How to change safely: keep slopeNormals' encoding and the TSL decode together;
  * the bake runs once per seed in the oakSites worker (bakeSlopeKeyMap is the fallback). */
-import * as THREE from 'three';
+import { pageSearch } from '../../core/pageSearch';
 import { texture, float, vec3, dot, mix, smoothstep, length, max, clamp, sqrt } from 'three/tsl';
-import { sceneUniform } from '../shared/sceneUniform';
 import type { Node } from 'three/webgpu';
 import { TERRAIN_TSL } from './terrainSharedTsl';
-import { bakeSlopeNormals } from '../../world/height/slopeNormals';
+import { LOD_V1 } from '../../config/terrain';
+import { slopeKeyTex } from '../shared/slopeKeyMap';
 
 const SLOPE_RATIO_ON = typeof location === 'undefined'
-  || new URLSearchParams(location.search).get('slopeKey') !== '0';
+  || new URLSearchParams(pageSearch()).get('slopeKey') !== '0';
 const LUMA = vec3(0.2126, 0.7152, 0.0722);
 
-const blank = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, THREE.RGBAFormat);
-blank.minFilter = THREE.LinearFilter;
-blank.magFilter = THREE.LinearFilter;
-blank.generateMipmaps = false;
-blank.needsUpdate = true;
-const slopeTex = texture(blank);
-const origin = sceneUniform(new THREE.Vector2(-8192, -8192));
-const invSize = sceneUniform(1 / 16384);
-
-/** Install the world-space terrain normal map baked by bakeSlopeKeyMap. */
-export function setSlopeKeyMap(tex: THREE.Texture, minX: number, minZ: number, sizeM: number): void {
-  (slopeTex as unknown as { value: THREE.Texture }).value = tex;
-  origin.value.set(minX, minZ);
-  invSize.value = 1 / Math.max(sizeM, 1);
-}
-
-/** Build the GPU texture from a baked normal byte block and install it. */
-export function installSlopeKeyNormals(data: Uint8Array, n: number,
-  minX: number, minZ: number, maxX: number, maxZ: number): THREE.DataTexture {
-  const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-  setSlopeKeyMap(tex, minX, minZ, Math.max(maxX - minX, maxZ - minZ));
-  return tex;
-}
-
-/** Bake the normal field from heightAt over [minX,minZ,maxX,maxZ] on the main
- *  thread (fallback; the live PT path gets the same bake from pt.worker). */
-export function bakeSlopeKeyMap(heightAt: (x: number, z: number) => number,
-  minX: number, minZ: number, maxX: number, maxZ: number, n = 1024): THREE.DataTexture {
-  const { data } = bakeSlopeNormals(heightAt, minX, minZ, maxX, maxZ, n);
-  return installSlopeKeyNormals(data, n, minX, minZ, maxX, maxZ);
-}
+const slopeTex = texture(slopeKeyTex);
 
 /** Terrain irradiance ratio (relative to flat up-facing ground) at a tree origin. */
 export function terrainLightRatioAt(xz: Node<'vec2'>, eye: Node<'vec3'>): Node<'float'> {
   if (!SLOPE_RATIO_ON) return float(1);
-  const uv = xz.sub(origin).mul(invSize);
+  const uv = xz.div(LOD_V1.worldSizeM).add(0.5);
   const s = (slopeTex.sample(uv) as unknown as { level(l: Node<'float'>): Node<'vec4'> }).level(float(0));
   const nx = s.x.mul(2).sub(1), nz = s.y.mul(2).sub(1);
   const ny = sqrt(max(float(1).sub(nx.mul(nx)).sub(nz.mul(nz)), float(0)));

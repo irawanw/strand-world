@@ -20,6 +20,7 @@
  * How to change safely: keep encode/decode/depth identical to bakePackAtlas and
  * hemiOct.ts; a change on one side alone silently breaks the match.
  */
+import { pageSearch } from '../../../core/pageSearch';
 import * as THREE from 'three';
 import type { LoadedPack } from './packLoader';
 import frameSrc from '../../../shaders/lib/hemiOctFrame.glsl?raw';
@@ -283,7 +284,7 @@ export interface Impostor {
 
 /** Read a numeric URL override for same-session A/B; `null` (no param) keeps the default. */
 function queryNum(name: string, fallback: number): number {
-  const v = new URLSearchParams(location.search).get(name);
+  const v = new URLSearchParams(pageSearch()).get(name);
   if (v === null) return fallback;
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
@@ -349,7 +350,7 @@ export function createImpostor(
     side: THREE.FrontSide, transparent: true
   });
   // R6: hand-written TSL on WebGPU behind the hero-only proof flag. WebGL keeps GLSL.
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(pageSearch());
   const useTsl = q.get('gpu') === 'webgpu' && q.get('heroLod') === '1';
   const mat = useTsl ? impostorTslMaterial(glslMat) : glslMat;
   const geo = new THREE.BoxGeometry(R * 2.1, R * 2.1, R * 2.1);

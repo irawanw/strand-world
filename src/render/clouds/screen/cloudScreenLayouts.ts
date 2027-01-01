@@ -97,7 +97,7 @@ export function applyLayout(device: GPUDevice): GPUBindGroupLayout {
   return device.createBindGroupLayout({
     entries: [
       uni(0), depthMs(1), t2d(2), t2d(3), store(4, 'rgba16float'),
-      t2dUnf(5), t2d(6), smp(7), t2d(8), t2d(9), store(10, 'rgba16float'), uni(11), t2d(13)
+      t2dUnf(5), t2d(6), smp(7), t2d(8), t2d(9), store(10, 'rgba16float'), uni(11), t2d(13), t2d(14), smp(15), t2d(16), t3d(17), smp(18)
     ]
   });
 }

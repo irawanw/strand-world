@@ -1,4 +1,5 @@
 /* config.test.ts - URL parsing and validation fallbacks. */
+import { WORLD_REACH_M } from '../config/terrain';
 import { describe, expect, it } from 'vitest';
 import { DEBUG_VIEWS, parseConfig } from './config';
 import { cappedFovDeg, PERF_LOOK_OFF, PERF_LOOK_V1 } from '../config/perfLook';
@@ -567,8 +568,8 @@ describe('parseConfig weather, sea and camera', () => {
 
   it('clamps and wraps the cam fields instead of trusting them (D0)', () => {
     const c = parseConfig('?cam=999999,-999999,99999,7.5,-3.1416,25').cam!;
-    expect(c.x).toBe(7992); // half-world 8192 minus the 200 m edge margin
-    expect(c.z).toBe(-7992);
+    expect(c.x).toBe(WORLD_REACH_M);
+    expect(c.z).toBe(-WORLD_REACH_M);
     expect(c.y).toBe(8192); // ceiling of the world column
     expect(c.yaw).toBeCloseTo(7.5 - 2 * Math.PI, 4); // wrapped, not clamped
     expect(c.pitch).toBeCloseTo(-Math.PI / 2, 5); // the flip limit

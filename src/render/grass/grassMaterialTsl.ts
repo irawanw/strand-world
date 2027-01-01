@@ -9,6 +9,7 @@ import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { Fn, If, attribute, bool, cameraProjectionMatrix, cameraViewMatrix, clamp, float, floor, max, mix, mod,
   normalize, positionGeometry, select, smoothstep, sqrt, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
 import { uOccInvSize, uOccOn, uOccOrigin, uOccTex } from '../ground/plantOccMask';
+import { bladeTallTsl, paintOf, turfTintTsl } from '../tsl/landLookTsl';
 import { GROUND_SURFACE_ON, groundLedgeTsl } from '../tsl/groundSurfaceTsl';
 import { TERRAIN_TSL } from '../tsl/terrainSharedTsl';
 import { reliefDyTsl } from '../tsl/groundReliefTsl';
@@ -87,6 +88,11 @@ function makeGlue(gen: Gen, name: string): THREE.ShaderMaterial {
     gen.bladeStem(bl);
     gen.bladeDryness(bl);
     gen.bladeFinalHeight(bl);
+    if (name !== 'moss') {
+      const tall = bladeTallTsl(bl.get('gN').y).toVar();
+      bl.get('height').assign(bl.get('height').mul(tall));
+      bl.get('stemH').assign(bl.get('stemH').mul(tall));
+    }
     // PT.15 CP1b-occ: plants make room - cull the footprint core (hash-dithered
     // edge), shorten the ring to 45%. Moss keeps growing under plants (build-time
     // guard); ?gocc=0 zeroes uOccOn so occ reads 0 and the sward is unchanged.
@@ -102,7 +108,8 @@ function makeGlue(gen: Gen, name: string): THREE.ShaderMaterial {
     const up = positionGeometry.y;
     const row = gen.bladeRow(bl, up);
     const p = gen.bladeVertex(bl, fr, row);
-    const colour = gen.bladeColour(bl, row.get('up'), row.get('upB'));
+    const land = TERRAIN_TSL.field.sample(bl.get('xz').mul(TERRAIN_TSL.fieldInv).add(0.5)).level(float(0)).w;
+    const colour = gen.bladeColour(bl, row.get('up'), row.get('upB')).mul(turfTintTsl(paintOf(land), bl.get('gN').y));
     const nGeom = normalize(gen.bladeNormal(bl, fr, up));
     vv.up.assign(row.get('upB'));
     vv.colour.assign(colour);

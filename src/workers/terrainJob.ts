@@ -106,6 +106,8 @@ export interface ChunkResult {
   /** lowest / highest grid vertex in this chunk, metres above sea level */
   minY: number;
   maxY: number;
+  /** the ground window it was baked from (DemMap.at) */
+  at?: { readonly cx: number; readonly cz: number } | undefined;
 }
 
 /** Half-float bits of a normal component in [-1,1]. RGBA16F is core and
@@ -254,7 +256,8 @@ function buildHeight(
       SPLAT_V1.curvatureSatM
     );
     h[k + 3] = curv;
-    hp[k + 3] = curv;
+    // the parent tile's a is free: the land paint, so far ground past the field map's reach has it too
+    hp[k + 3] = height.paintAt?.(x0 + i * step, z0 + j * step) ?? 0;
   });
   return ok ? { h, hp, minY, maxY } : null;
 }

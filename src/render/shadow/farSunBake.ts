@@ -11,13 +11,15 @@
  * How to change safely: keep the sun/depth bias chain tied to forestShadowTsl and the top-down
  *   row convention (row 0 = world -Z) in one place; only the size arguments vary per map. */
 import * as THREE from 'three';
+import { forgetDraws } from '../shared/forgetDraws';
 import { MeshBasicNodeMaterial, type WebGPURenderer } from 'three/webgpu';
 import { Fn, float, positionWorld, step, texture, uniform, vec4 } from 'three/tsl';
 import { REAL_V1 } from '../../config/realism';
 import { U } from '../shared/uniforms';
 import { urlParam } from '../../core/urlQuery';
 import { farShadeMap } from './farShadeMap';
-import { farShadeTarget, FAR_OFF_X, FAR_OFF_Z, type FarShadeData } from './farShadeBake';
+import { farShadeTarget, FAR_OFF_X, FAR_OFF_Z } from './farShadeBake';
+import type { ShadeFeed } from '../scatter/shadeFeed';
 import { SUN_MARGIN_M } from '../scatter/fieldSunCaster';
 import { forestShadowTsl, cascadeBias } from '../rtHybrid/forestShadowShare';
 import { lightBasis } from './cascadeFit';
@@ -26,32 +28,32 @@ type Renderer = THREE.WebGLRenderer | WebGPURenderer;
 type Attr = THREE.InstancedBufferAttribute;
 
 /** Map dimensions shared by the near real bake and the world-anchored vista real bake.
- *  fixed = world-anchored (vista): its plane is seated once at the origin, not per bake. */
+ *  The caller seats the plane itself, a slice at a time (seat), before a bake at a new centre. */
 export interface SunMapSize {
-  halfM: number; depthPx: number; planeSeg: number; px: number; fixed?: boolean;
+  halfM: number; depthPx: number; planeSeg: number; px: number;
+  /** most casters drawn; absent = the whole forest */
+  casters?: number;
 }
 
 export interface SunBakeStats {
-  casters: number; depthMs: number; planeMs: number; resolveMs: number;
+  casters: number; depthMs: number; resolveMs: number;
 }
 
 export interface SunCrownBake {
   target: THREE.WebGLRenderTarget;
   /** Draw every caster inside [cx-halfM, cx+halfM] x [cz-halfM, cz+halfM] from sun `s`. */
   bake(renderer: Renderer, cx: number, cz: number, s: THREE.Vector3): SunBakeStats;
+  /** Seat the receiving plane's vertices from..to round a centre; true when all are. */
+  seat(cx: number, cz: number, from: number, to: number): boolean;
 }
 
 interface Passes {
-  size: SunMapSize; data: FarShadeData; heightAt: (x: number, z: number) => number;
-  aO: Attr; aY: Attr; aS: Attr; aL: Attr | null; geo: THREE.InstancedBufferGeometry;
+  size: SunMapSize; feed: ShadeFeed; heightAt: (x: number, z: number) => number;
+  aO: Attr; aY: Attr; aS: Attr; aL: Attr; geo: THREE.InstancedBufferGeometry;
   depthTarget: THREE.WebGLRenderTarget; depthScene: THREE.Scene; sunCam: THREE.OrthographicCamera;
   planeGeo: THREE.PlaneGeometry; planeScene: THREE.Scene; target: THREE.WebGLRenderTarget;
   farVp: { value: THREE.Matrix4 }; farBias: { value: number };
   local: Float32Array;
-}
-
-function copy3(dst: Float32Array, src: Float32Array, s: number, d: number): void {
-  dst[d * 3] = src[s * 3]!; dst[d * 3 + 1] = src[s * 3 + 1]!; dst[d * 3 + 2] = src[s * 3 + 2]!;
 }
 
 /** Fit the sun ortho box to the 8 corners of the bake square, snapped to whole texels. */
@@ -80,21 +82,10 @@ function fitSunCam(cam: THREE.OrthographicCamera, p: Passes, cx: number, cz: num
 }
 
 function fillCasters(p: Passes, cx: number, cz: number): number {
-  let drawn = 0;
-  const h = p.size.halfM + 60;
-  for (let k = 0; k < p.data.r.length; k++) {
-    const x = p.data.o[k * 3]!, z = p.data.o[k * 3 + 2]!;
-    if (Math.abs(x - cx) > h || Math.abs(z - cz) > h) continue;
-    copy3(p.aO.array as Float32Array, p.data.o, k, drawn);
-    (p.aY.array as Float32Array)[drawn] = p.data.y[k]!;
-    (p.aS.array as Float32Array)[drawn] = p.data.s[k]!;
-    if (p.aL) (p.aL.array as Float32Array)[drawn] = p.data.l![k]!;
-    drawn++;
-  }
-  p.aO.needsUpdate = p.aY.needsUpdate = p.aS.needsUpdate = true;
-  if (p.aL) p.aL.needsUpdate = true;
-  p.geo.instanceCount = drawn;
-  return drawn;
+  const of = (a: Attr): Float32Array => a.array as Float32Array;
+  const n = p.feed.fill({ o: of(p.aO), y: of(p.aY), s: of(p.aS), l: of(p.aL) }, cx, cz, p.size.halfM + 60);
+  for (const a of [p.aO, p.aY, p.aS, p.aL]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+  return p.geo.instanceCount = n;
 }
 
 /** Terrain height range under the square on a coarse grid (33x33 across 16 km still catches
@@ -123,14 +114,17 @@ function drawDepth(p: Passes, renderer: Renderer, cx: number, cz: number, s: THR
   return vp;
 }
 
-function seatPlane(p: Passes, cx: number, cz: number): void {
+/** Seat plane vertices `from`..`to` on the ground; true once the last one is. */
+function seatPlane(p: Passes, cx: number, cz: number, from = 0, to = Infinity): boolean {
   const pos = p.planeGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
+  for (let i = from; i < Math.min(to, pos.count); i++) {
     const x = cx + p.local[i * 2]!, z = cz + p.local[i * 2 + 1]!;
     pos.setXYZ(i, x, p.heightAt(x, z) + 0.05, z);
   }
+  if (to < pos.count) return false;
   pos.needsUpdate = true;
   p.planeGeo.computeBoundingSphere();
+  return true;
 }
 
 function bindVp(p: Passes, vp: THREE.Matrix4): void {
@@ -157,9 +151,9 @@ function resolve(p: Passes, renderer: Renderer, cx: number, cz: number, prevColo
 }
 
 /** Build the real sun-depth + resolve-plane bake kit for one map size. */
-export async function createSunBake(imp: THREE.Mesh, data: FarShadeData,
+export async function createSunBake(imp: THREE.Mesh, feed: ShadeFeed,
   heightAt: (x: number, z: number) => number, size: SunMapSize): Promise<SunCrownBake> {
-  const n = data.r.length;
+  const n = size.casters ?? feed.cap;
   const src = imp.geometry as THREE.InstancedBufferGeometry;
   const geo = new THREE.InstancedBufferGeometry();
   geo.index = src.index;
@@ -168,8 +162,8 @@ export async function createSunBake(imp: THREE.Mesh, data: FarShadeData,
   const aO = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3), aY = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
   const aS = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
   geo.setAttribute('iOrigin', aO); geo.setAttribute('iYaw', aY); geo.setAttribute('iScale', aS);
-  const aL = data.l ? new THREE.InstancedBufferAttribute(new Float32Array(n), 1) : null;
-  if (aL) geo.setAttribute('iLayer', aL);
+  const aL = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
+  geo.setAttribute('iLayer', aL);
   geo.instanceCount = 0;
   const { impostorSunMaterial } = await import('../veg/pack/impostorMaterialTsl');
   const { material, sync } = impostorSunMaterial((imp.material as THREE.ShaderMaterial).uniforms);
@@ -209,51 +203,64 @@ export async function createSunBake(imp: THREE.Mesh, data: FarShadeData,
   plane.frustumCulled = false;
   const planeScene = new THREE.Scene();
   planeScene.add(plane);
-  const p: Passes = { size, data, heightAt, aO, aY, aS, aL, geo, depthTarget, depthScene,
+  const p: Passes = { size, feed, heightAt, aO, aY, aS, aL, geo, depthTarget, depthScene,
     sunCam: new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 4000), planeGeo, planeScene,
     target: farShadeTarget(size.px), farVp, farBias, local };
-  if (size.fixed) seatPlane(p, 0, 0);
+  imp.geometry.addEventListener('dispose', () => {
+    forgetDraws(caster, plane);
+    for (const d of [geo, material, depthTarget, dt, planeGeo, mat, p.target]) d.dispose();
+  });
 
   return {
     target: p.target,
+    seat: (cx, cz, from, to) => seatPlane(p, cx, cz, from, to),
     bake(renderer: Renderer, cx: number, cz: number, s: THREE.Vector3): SunBakeStats {
       const t0 = performance.now(), casters = fillCasters(p, cx, cz);
       const prevColor = renderer.getClearColor(new THREE.Color()).clone(), prevAlpha = renderer.getClearAlpha();
       const prevT = renderer.getRenderTarget(), prevA = renderer.autoClear;
       const vp = drawDepth(p, renderer, cx, cz, s);
       const t1 = performance.now();
-      if (!size.fixed) seatPlane(p, cx, cz);
       bindVp(p, vp);
-      const t2 = performance.now();
       resolve(p, renderer, cx, cz, prevColor, prevAlpha, prevT, prevA);
-      return { casters, depthMs: t1 - t0, planeMs: t2 - t1, resolveMs: performance.now() - t2 };
+      return { casters, depthMs: t1 - t0, resolveMs: performance.now() - t1 };
     }
   };
 }
 
+/** Ground heights read per frame while a map's plane moves: about 1 ms. */
+export const SEAT_STEP = 1500;
+/** Room for the casters of the 2 km near square. */
+const NEAR_CASTERS = 60_000;
+
 /** Install the near map's real bake on the field mesh's per-frame hook. */
-export async function installFarSunBake(imp: THREE.Mesh, data: FarShadeData,
+export async function installFarSunBake(imp: THREE.Mesh, feed: ShadeFeed,
   heightAt: (x: number, z: number) => number): Promise<void> {
   if (urlParam('farShade') === '0') return;
   const q = REAL_V1.shadow.farShade;
-  const kit = await createSunBake(imp, data, heightAt,
-    { halfM: q.halfM, depthPx: q.depthPx, planeSeg: q.planeSeg, px: q.px });
+  const kit = await createSunBake(imp, feed, heightAt,
+    { casters: NEAR_CASTERS, halfM: q.halfM, depthPx: q.depthPx, planeSeg: q.planeSeg, px: q.px });
   const centre = new THREE.Vector2(Number.NaN, Number.NaN);
   const lastSun = new THREE.Vector3(Number.NaN, Number.NaN, Number.NaN);
-  let dirty = true;
+  let dirty = true, seat = -1, step = Infinity; // seat >= 0: the plane is on its way to `centre`
 
   function bake(renderer: Renderer, camera: THREE.Camera): void {
     const eye = camera.position, s = U.uSunDir.value as THREE.Vector3;
     const cx = Math.round((eye.x + FAR_OFF_X) / 64) * 64, cz = Math.round((eye.z + FAR_OFF_Z) / 64) * 64;
     const moved = !Number.isFinite(centre.x) ||
       Math.hypot(eye.x + FAR_OFF_X - centre.x, eye.z + FAR_OFF_Z - centre.y) > q.rebakeMoveM;
-    if (!dirty && !moved && s.angleTo(lastSun) <= q.rebakeSunDeg * Math.PI / 180) return;
-    centre.set(cx, cz); lastSun.copy(s);
-    const st = kit.bake(renderer, cx, cz, s);
-    farShadeMap.set(kit.target.texture, new THREE.Vector2(cx - q.halfM, cz - q.halfM),
+    if (seat < 0 && moved) { seat = 0; centre.set(cx, cz); }
+    if (seat >= 0) { // the old map stands, where it was, until the new one is drawn
+      const done = kit.seat(centre.x, centre.y, seat, seat + step);
+      seat += step;
+      if (!done) return;
+      seat = -1; step = SEAT_STEP; // the first bake is behind the loading screen, in one go
+    } else if (!dirty && s.angleTo(lastSun) <= q.rebakeSunDeg * Math.PI / 180) return;
+    lastSun.copy(s);
+    const st = kit.bake(renderer, centre.x, centre.y, s);
+    farShadeMap.set(kit.target.texture, new THREE.Vector2(centre.x - q.halfM, centre.y - q.halfM),
       q.halfM * 2, REAL_V1.shadow.splitM[2], REAL_V1.shadow.splitM[2] + SUN_MARGIN_M);
     console.info(`[FARSUN] casters=${st.casters} depth ms=${st.depthMs.toFixed(1)} ` +
-      `plane ms=${st.planeMs.toFixed(1)} resolve ms=${st.resolveMs.toFixed(1)}`);
+      `resolve ms=${st.resolveMs.toFixed(1)}`);
     dirty = false;
   }
 

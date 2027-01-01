@@ -67,14 +67,22 @@ export function hiddenTiersFor(content: SeaPassContent, pass: SeaPass): readonly
 }
 
 const registered: { obj: THREE.Object3D; tier: SeaPassTier }[] = [];
+let version = 0;
+/** Goes up whenever the lists of seaPassHidden() change. */
+export const seaPassVersion = (): number => version;
 
 /** Take this subtree out of the passes of the tier listed. Idempotent; re-registering a
  * root with a new tier MOVES it rather than adding a second entry (a duplicate would
  * leave it hidden under a content that is supposed to draw it). */
 export function hideFromSeaPass(obj: THREE.Object3D, tier: SeaPassTier = 'subTexel'): void {
   const found = registered.find((e) => e.obj === obj);
-  if (found) found.tier = tier;
-  else registered.push({ obj, tier });
+  version++;
+  if (found) { found.tier = tier; return; }
+  const entry = { obj, tier };
+  registered.push(entry);
+  // out of the scene = out of the list (a habitat the player left must not be kept alive by it)
+  obj.addEventListener?.('removed', () => { const i = registered.indexOf(entry); if (i >= 0) registered.splice(i, 1); version++; });
+  obj.addEventListener?.('added', () => { if (!registered.includes(entry)) registered.push(entry); version++; });
 }
 
 /** The objects this pass must hide for this content (read-only view; the water system
@@ -128,6 +136,7 @@ export function collectSeaPassDynamicHide(pass: SeaPass, seaLevelM: number, out:
  * it refers to). */
 export function clearSeaPassRegistry(): void {
   registered.length = 0;
+  version++;
   reachables.length = 0;
   dynamicHides.length = 0;
 }

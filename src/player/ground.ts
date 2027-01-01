@@ -16,6 +16,7 @@ import { HeightV1 } from '../world/height/height';
 import { createHeightField } from '../world/height/createField';
 import type { DemMap } from '../world/dem/demMap';
 import { reliefPlantCpu } from '../world/groundRelief';
+import { treadAt } from '../world/stairs';
 import { WATER_V1 } from '../config/water';
 
 export interface Ground {
@@ -36,8 +37,13 @@ export class HeightGround implements Ground {
     this.h = createHeightField(seed, dem);
   }
 
-  /** The feet stand on the drawn near-ground relief too (user 12-28 bumps). */
+  /** The feet stand on the drawn near-ground relief too (user 12-28 bumps), and on stairs. */
   heightAt(x: number, z: number): number {
+    return Math.max(this.bareAt(x, z), treadAt(x, z, this.bare));
+  }
+  private readonly bare = (x: number, z: number): number => this.bareAt(x, z);
+  /** The ground alone. */
+  bareAt(x: number, z: number): number {
     const h = this.h.heightAt(x, z);
     return h + reliefPlantCpu(x, z, h, WATER_V1.seaLevelM);
   }
@@ -45,7 +51,7 @@ export class HeightGround implements Ground {
   /** Slope of the big terrain only: the small relief lifts the feet but must
    * not slow the walk or slide the player (user 12-29). */
   gradient(x: number, z: number): { gx: number; gz: number } {
-    const h = this.h;
+    const h = treadAt(x, z, this.bare) > -Infinity ? this : this.h;
     return {
       gx: (h.heightAt(x + FD, z) - h.heightAt(x - FD, z)) / (2 * FD),
       gz: (h.heightAt(x, z + FD) - h.heightAt(x, z - FD)) / (2 * FD)

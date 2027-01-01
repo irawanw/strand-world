@@ -14,6 +14,7 @@
  *   grown 1/sqrt(keep) (patch size, never blade width) so far cover stays.
  * How to change safely: numbers live in MEADOW_PATCH below (one line each); sites regenerate when
  *   the camera moved > regenM; the main-thread site pass is chunked (yields every 4k queries). */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import type { System } from '../../app/systems';
 import type { SystemDeps } from '../../app/systemDeps';
@@ -54,7 +55,7 @@ export const MEADOW_PATCH = {
 
 export function meadowPatchOn(): boolean {
   if (typeof location === 'undefined') return false;
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(pageSearch());
   return q.get('g11g2') === '1' || (q.get('g11') === '1' && q.get('g11g2') !== '0');
 }
 export function createMeadowPatchField(deps: SystemDeps): System { return new MeadowPatchField(deps); }

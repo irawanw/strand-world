@@ -39,6 +39,8 @@ import skySrc from '../../../shaders/cloudlab/webgpuSky.wgsl?raw';
 import layerSrc from '../../../shaders/cloudlab/webgpuLayer.wgsl?raw';
 import layerMainSrc from '../../../shaders/cloudlab/webgpuLayerMain.wgsl?raw';
 import { GpuPassTimer } from '../screen/gpuPassTimer';
+import { CLOUD_LAB_V1 } from '../../../config/cloudLab';
+import { CLOUD_LAB_CLOUDS } from './cloudLabCatalog';
 import type { CloudScreenResources } from '../screen/cloudScreenWebGpu';
 const FIELD_SHADER = `${commonSrc}\n${volumeSrc}\n${fieldSrc}`;
 const LIGHT_SHADER = `${commonSrc}\n${lightSrc}`;
@@ -190,11 +192,7 @@ export class CloudLabWebGpuDevice implements CloudLabDevice {
       size: 176,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    this.cellsSamp = this.device.createSampler({
-      addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat',
-      magFilter: 'linear', minFilter: 'linear',
-    });
-    this.detailSamp = this.device.createSampler({
+    this.cellsSamp = this.detailSamp = this.device.createSampler({
       addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat',
       magFilter: 'linear', minFilter: 'linear',
     });
@@ -202,8 +200,12 @@ export class CloudLabWebGpuDevice implements CloudLabDevice {
       addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge',
       magFilter: 'linear', minFilter: 'linear',
     });
+    // A deck covers the world: past its 21 km volume it repeats, mirrored so no seam shows
+    // (clamped, its border slice smears into long rolls to the horizon).
+    const kind = CLOUD_LAB_CLOUDS[CLOUD_LAB_V1.family].kind;
+    const side: GPUAddressMode = kind === 5 || kind === 7 ? 'mirror-repeat' : 'clamp-to-edge';
     this.mipSamp = this.device.createSampler({
-      addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge',
+      addressModeU: side, addressModeV: 'clamp-to-edge', addressModeW: side,
       magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
     });
     this.mapTimer = new GpuPassTimer(this.device);

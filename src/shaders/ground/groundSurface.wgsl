@@ -1,9 +1,8 @@
-fn groundSurface(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd: sampler,
+// groundSurface.wgsl - soil, rock and ledge turf over the splat's ground (called by groundMain.wgsl).
+fn groundCover(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f32>, sd: sampler,
 	world: vec3<f32>, n: vec3<f32>, slopeDeg: f32, moist: f32, drain: f32, curv: f32,
-	soil: f32, viewZ: f32, eyePos: vec3<f32>, sun: vec3<f32>) -> mat4x4<f32> {
+	soil: f32, viewZ: f32, eyePos: vec3<f32>, sun: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>, rock: vec4<f32>, place: vec4<f32>) -> mat4x4<f32> {
 	var res = mat4x4<f32>(vec4(0.0), vec4(n, 0.9), vec4(0.0), vec4(0.0));
-	let dx = dpdx(world);
-	let dy = dpdy(world);
 	let toEye = eyePos - world;
 	let dist = length(toEye);
 	let eye = toEye / dist;
@@ -15,15 +14,15 @@ fn groundSurface(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f3
 	}
 	if (slopeDeg < 13.0) { return res; }
 
-	let f = slopeFace(ta, sa, td, sd, world, dx, dy, n, viewZ);
-	let crag = slopeCrag(td, sd, f);
+	let f = slopeFace(ta, sa, td, sd, world, dx, dy, n, viewZ, rock, place.z);
+	let crag = slopeCrag(td, sd, world, dx, dy, f.wz, rock);
 	let big = gsNoise(world.xz / 170.0);
 	let mid = gsNoise(world.xz / 47.0 + 9.7);
 
 	// what covers the slope: rock on ribs and steep faces, loose stones below them, grass
 	// where it is gentler, damp, or a hollow
-	let bare = gsBare(slopeDeg, crag, f.h2, big, moist, drain);
-	let solid = (slopeDeg - GS_SOLID_DEG) * 0.07 + crag * 0.75 + f.h2 * 0.35 + (mid - 0.5) * 1.9 + curv * 0.4 - drain * 0.6;
+	let bare = gsBare(slopeDeg - place.y, crag, f.h2, big, moist, drain);
+	let solid = (slopeDeg - place.y - GS_SOLID_DEG) * 0.07 + crag * 0.75 + f.h2 * 0.35 + (mid - 0.5) * 1.9 + curv * 0.4 - drain * 0.6;
 	// loose stones show only where the ground is bare and not solid rock: elsewhere no read
 	var loose = vec4(1.0, 0.0, 0.0, 0.0);
 	var stoneLit = 1.0;
@@ -48,7 +47,7 @@ fn groundSurface(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f3
 	let grain = slopeGrain(ta, sa, td, sd, f, world.xz, dx.xz, dy.xz, kGrass > 0.5, viewZ);
 
 	let tone = mix(GS_ROCK_GREY, GS_ROCK_TAN, smoothstep(0.35, 0.7, gsNoise(world.xz / 230.0 + 5.0)));
-	let rock = tone * mix(1.0, f.l1, 0.6) * mix(1.0, f.l2, 0.7) * clamp(1.0 + crag * 0.16, 0.6, 1.4) * mix(1.0, grain.x, 0.85);
+	let stone0 = tone * mix(1.0, f.l1, 0.6) * mix(1.0, f.l2, 0.7) * clamp(1.0 + crag * 0.16, 0.6, 1.4) * mix(1.0, grain.x, 0.85);
 	let stones = mix(GS_DEBRIS_COL, tone, 0.35) * stoneLit * loose.x * mix(1.0, f.l2, 0.25);
 	// clumps of herbs and grass in several greens, not one lawn
 	let clump = gsNoise(world.xz / 5.0) * 0.5 + gsNoise(world.xz / 1.7 + 6.0) * 0.3 * f.near + mid * 0.35;
@@ -63,7 +62,7 @@ fn groundSurface(ta: texture_2d_array<f32>, sa: sampler, td: texture_2d_array<f3
 	let cav = mix(1.0, mix(0.3, 1.0, smoothstep(-1.6, 0.2, f.h1)), f.near * kRock) * mix(0.5, 1.0, smoothstep(-1.5, 0.3, f.h2));
 	// a face that leans out over the one below is dark and damp
 	let under = 1.0 - 0.62 * smoothstep(0.02, 0.26, -f.n2.y) * (0.35 + 0.65 * kRock);
-	let col = mix(mix(stones, rock, kRock) * cav * under, turf, kGrass);
+	let col = mix(mix(stones, stone0, kRock) * cav * under, turf, kGrass);
 
 	// normals: blocks and benches bend the light along the slope, stones on the ground plane
 	let side = mix(vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), f.wz);

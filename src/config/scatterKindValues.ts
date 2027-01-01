@@ -82,7 +82,7 @@ export const ROCK_TUNING: ScatterKindTuning = {
   moistureHi: 0,
   slopeMinDeg: 8,
   slopeRampDeg: 22,
-  slopeMaxDeg: 55,
+  slopeMaxDeg: 38,
   clusterWavelengthM: 28,
   clusterLo: 0.45,
   clusterHi: 0.75,

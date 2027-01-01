@@ -23,6 +23,7 @@ import { TileTexturePool } from './tileTexturePool';
 import { createTerrainPool } from '../../workers/terrainPool';
 import { CancelledError } from '../../workers/pool';
 import type { ChunkResult } from '../../workers/terrainJob';
+import { TileEase, type TileArrays } from './tileEase';
 import type { DemSource } from '../../world/dem/demMap';
 import type { Config } from '../../core/config';
 
@@ -48,12 +49,19 @@ export interface NodeEntry {
   blend: [number, number, number, number];
   /** ms when spawned / when the result was queued for upload (0 = not queued) */
   spawnMs: number;
+  /** ms when it took over from its parent on screen (0 = it did not) */
+  arriveMs: number;
   queuedMs: number;
   /** identity of this entry's own bake request */
   spawnSeq: number;
   /** the chunk's real vertical extent, metres (valid once streamed) */
   minY: number;
   maxY: number;
+  /** the ground window its tile was baked from; `again` while a newer tile is on its way */
+  at: ChunkResult['at'];
+  again: boolean;
+  /** on its way from the tile it showed to a newer one */
+  ease: TileEase | null;
 }
 
 /** Node identity `level/ix/iz`. */
@@ -67,6 +75,8 @@ export function parentKey(key: string): string | null {
   return `${level - 1}/${Number(ix) / 2}/${Number(iz) / 2}`;
 }
 
+/** Tiles eased in one frame: five small uploads each. */
+const EASES_PER_FRAME = 2;
 const TEX_SLOTS = ['uHeight', 'uHeightParent', 'uNormalFull', 'uNormalMid', 'uNormalLow'] as const;
 
 export class TerrainNodeStore {
@@ -101,6 +111,14 @@ export class TerrainNodeStore {
     this.pool = createTerrainPool(dem);
     this.textures = new TileTexturePool(GRID_N, linearFloat ? THREE.LinearFilter : THREE.NearestFilter, upload);
     this.firstStream = onFirstStream;
+  }
+
+  /** Mark the nodes that take over from their parent this frame: they start as its shape and ease to their own. */
+  noteArrivals(before: ReadonlySet<string>, now: readonly string[], ms: number): void {
+    for (const key of now) {
+      const up = before.has(key) ? null : parentKey(key), e = up && before.has(up) ? this.nodes.get(key) : undefined;
+      if (e) e.arriveMs = ms;
+    }
   }
 
   isStreamed(level: number, x: number, z: number, size: number): boolean {
@@ -179,10 +197,14 @@ export class TerrainNodeStore {
       normals: null,
       blend: [0, 0, 0, 0],
       spawnMs: now,
+      arriveMs: 0,
       spawnSeq: ++this.spawned,
       queuedMs: 0,
       minY: 0,
-      maxY: 0
+      maxY: 0,
+      at: undefined,
+      again: false,
+      ease: null
     };
     this.nodes.set(key, entry);
     this.request(key, n, entry.spawnSeq);
@@ -214,6 +236,14 @@ export class TerrainNodeStore {
       );
   }
 
+  /** Bake a drawn node again (the ground window moved over it); its present tile shows until then. */
+  rebake(key: string, n: LodNode): void {
+    const e = this.nodes.get(key);
+    if (!e || e.again) return;
+    e.again = true;
+    this.request(key, n, e.spawnSeq);
+  }
+
   /** PT.14 CP1: mirror the terrain node's uniform VALUES into its shell stack
    *  (the shell material reads the same slots; called after every terrain write
    *  site - setNodeUniforms per frame and applyChunk on texture upload). */
@@ -224,6 +254,7 @@ export class TerrainNodeStore {
     s.uOrigin.value.copy(u.uOrigin.value);
     s.uSize.value = u.uSize.value;
     s.uMorph.value = u.uMorph.value;
+    if (s.uArrive && u.uArrive) s.uArrive.value = u.uArrive.value;
     s.uMorphCam.value.copy(u.uMorphCam.value);
     s.uMorphSplit.value = u.uMorphSplit.value;
     s.uSkirtH.value = u.uSkirtH.value;
@@ -242,20 +273,20 @@ export class TerrainNodeStore {
     if (!entry) return;
     const tp = tileProfile.enabled ? performance.now() : 0;
     entry.queuedMs = 0;
-    const tex = this.textures;
-    entry.u.uHeight.value = tex.take('f32', res.height);
-    entry.u.uHeightParent.value = tex.take('f32', res.heightParent);
-    entry.u.uNormalFull.value = tex.take('f16', res.normals[0]!);
-    entry.u.uNormalMid.value = tex.take('f16', res.normals[1]!);
-    entry.u.uNormalLow.value = tex.take('f16', res.normals[2]!);
+    entry.at = res.at;
+    if (entry.streamed) {
+      const { heights, heightsParent, normals } = entry;
+      entry.minY = Math.min(entry.minY, res.minY);
+      entry.maxY = Math.max(entry.maxY, res.maxY);
+      entry.ease = new TileEase({ height: heights!, heightParent: heightsParent!, normals: normals as ChunkResult['normals'] }, res, performance.now());
+      return;
+    }
+    entry.again = false;
+    this.showTile(entry, res);
     const tpTex = tileProfile.enabled ? performance.now() : 0;
-    entry.heights = res.height;
-    entry.heightsParent = res.heightParent;
-    entry.normals = res.normals;
     entry.minY = res.minY;
     entry.maxY = res.maxY;
     entry.streamed = true;
-    this.syncShell(entry); // PT.14: the shell stack samples the same tiles
     const tpSet = tileProfile.enabled ? performance.now() : 0;
     if (this.firstStream) {
       this.firstStream();
@@ -269,6 +300,50 @@ export class TerrainNodeStore {
     }
   }
 
+  /** One step for every tile on its way to newer ground, some each frame. */
+  easeTiles(ms: number): void {
+    let left = EASES_PER_FRAME;
+    for (const [key, e] of this.nodes) {
+      const a = e.ease?.at(ms);
+      if (!a) continue;
+      // to the back of the queue, or the first tiles would use up every frame's turns
+      this.nodes.delete(key);
+      this.nodes.set(key, e);
+      this.showTile(e, a);
+      if (e.ease!.done) { e.ease = null; e.again = false; }
+      if (--left <= 0) return;
+    }
+  }
+
+  private showTile(entry: NodeEntry, a: TileArrays): void {
+    this.releaseTiles(entry);
+    const tex = this.textures, [full, mid, low] = a.normals;
+    entry.u.uHeight.value = tex.take('f32', a.height);
+    entry.u.uHeightParent.value = tex.take('f32', a.heightParent);
+    entry.u.uNormalFull.value = tex.take('f16', full!);
+    entry.u.uNormalMid.value = tex.take('f16', mid!);
+    entry.u.uNormalLow.value = tex.take('f16', low!);
+    entry.heights = a.height;
+    entry.heightsParent = a.heightParent;
+    entry.normals = a.normals;
+    this.syncShell(entry);
+  }
+
+  private releaseTiles(entry: NodeEntry): void {
+    for (const name of TEX_SLOTS) {
+      const t = entry.u[name].value as THREE.DataTexture;
+      // placeholders (GLSL and the TSL backend's own) are shared: never pooled
+      if (t === this.placeholder || TERRAIN_TSL_PLACEHOLDERS.includes(t)) continue;
+      this.textures.release(name === 'uHeight' || name === 'uHeightParent' ? 'f32' : 'f16', t);
+    }
+  }
+
+  /** Another land lies here now: the wide tiles reach both, and would stand in it with the old heights. */
+  dropAll(): void {
+    for (const key of [...this.nodes.keys()]) this.drop(key);
+    this.pending.length = 0;
+  }
+
   drop(key: string): void {
     const entry = this.nodes.get(key);
     if (!entry) return;
@@ -278,12 +353,7 @@ export class TerrainNodeStore {
     this.scene.remove(entry.mesh);
     if (entry.shell) { this.scene.remove(entry.shell); entry.shell.dispose(); }
     entry.shellMat?.dispose();
-    for (const name of TEX_SLOTS) {
-      const t = entry.u[name].value as THREE.DataTexture;
-      // placeholders (GLSL and the TSL backend's own) are shared: never pooled
-      if (t === this.placeholder || TERRAIN_TSL_PLACEHOLDERS.includes(t)) continue;
-      this.textures.release(name === 'uHeight' || name === 'uHeightParent' ? 'f32' : 'f16', t);
-    }
+    this.releaseTiles(entry);
     entry.mat.dispose();
     for (const cache of this.swapCache.values()) {
       const alt = cache.get(key);

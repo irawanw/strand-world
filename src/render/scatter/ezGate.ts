@@ -21,6 +21,7 @@
  *   It has no REAL_KILLS row yet - kills.ts is the planner's - so `?rk=EZTREE` does
  *   not resolve today; the gate is the plain real-mode answer.
  * How to change safely: this is the only place the parameter names are spelled. */
+import { pageSearch } from '../../core/pageSearch';
 import { realGroupArmed } from '../shared/realDefines';
 import { urlParams } from '../../core/urlQuery';
 
@@ -32,7 +33,7 @@ let ezOn = true;
 
 /** Re-read the URL when - and only when - it is a different URL. */
 function readGates(): void {
-  const search = typeof location === 'undefined' ? '' : location.search;
+  const search = typeof location === 'undefined' ? '' : pageSearch();
   if (search === readFrom) return;
   readFrom = search;
   const p = urlParams();

@@ -92,7 +92,7 @@ export interface DemTuning {
 
 export const DEM_V1: DemTuning = {
   enabled: true,
-  url: 'dem/leven.bin',
+  url: 'dem/leven_ground.bin',
   window: 'leven',
   outerBlendM: 2600,
   levels: 3,

@@ -9,13 +9,30 @@
 // Invariants: Screen is packed by cloudScreenWebGpu.ts in this exact order
 // (2 mat4 + 7 vec4 = 240 B); half-res texel centres map with y down so row 0
 // is the top of the screen; standard WebGPU depth 0..1 (no reverse, no log);
-// App camera near 0.3 / far 20000 m; sky is d >= 0.99999.
+// sky is d >= SKY_D, the cleared depth: with the near plane at 0.3 m, land 12 km off is already at 0.99999.
 // How to change safely: change the struct layout and the TS packer together;
 // never duplicate the ray math in a caller - add a helper here instead.
 
+const SKY_D: f32 = 1.0;
+
+// 1 = the cloud hides what lies behind it: nearly opaque, and nearer than both depths (km) being compared.
+// Two texels of such a cloud belong together whatever land is behind them.
+fn veil(alpha: f32, cloudKm: f32, landKm: f32) -> f32 {
+  return (1.0 - smoothstep(0.04, 0.35, alpha)) * step(cloudKm, 0.85 * landKm);
+}
+
+// The world ends short of the camera's far plane: share by which land `km` along a ray has turned into sky.
+fn landEnd(km: f32, rdY: f32, farM: f32) -> f32 {
+  return smoothstep(0.86, 0.98, km * 1000.0 * sqrt(max(1.0 - rdY * rdY, 0.0)) / farM);
+}
+// Where a cloud ray stops, km: at the land, and ever farther behind it as the land turns into sky.
+fn rayEndKm(km: f32, rdY: f32, farM: f32) -> f32 {
+  return min(km / max(1.0 - landEnd(km, rdY, farM), 1e-3), 1e4);
+}
+
 struct Screen {
-  invViewProj: mat4x4f,
-  prevViewProj: mat4x4f,
+  invViewProj: mat4x4f,  // clip -> world metres from this frame's eye
+  prevViewProj: mat4x4f, // world metres from this frame's eye -> last frame's clip
   camKm: vec4f,    // cloud-local eye xyz in km, 0 (same eye the map passes)
   camWorld: vec4f, // world eye xyz, 0
   camFwd: vec4f,   // world camera forward xyz, 0
@@ -35,10 +52,11 @@ fn halfNdc(px: vec2f, halfRes: vec2f) -> vec4f {
   return vec4f((px + 0.5) / halfRes * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 1.0, 1.0);
 }
 
-// Unit world ray through an NDC point (w = 1).
-fn worldRay(ndc: vec4f, invVP: mat4x4f, camWorld: vec3f) -> vec3f {
+// Unit world ray through an NDC point (w = 1). invVP starts at the eye, not at the world's origin: 48 km out
+// the two large numbers that cancelled here left 1 % of error, and the sky came out in blocks.
+fn worldRay(ndc: vec4f, invVP: mat4x4f) -> vec3f {
   let wf = invVP * ndc;
-  return normalize(wf.xyz / wf.w - camWorld);
+  return normalize(wf.xyz / wf.w);
 }
 
 // vec2f(nearest, farthest) depth of the 2x2 full-res block behind one half-res
@@ -74,7 +92,7 @@ fn blockDepth(tex: texture_depth_multisampled_2d, halfPx: vec2i, fullMax: vec2i)
 fn a2Depth(tex: texture_depth_multisampled_2d, halfPx: vec2i, fullMax: vec2i,
     rd: vec3f, camKmY: f32, cosFwd: f32, near: f32, far: f32) -> f32 {
   let b = blockDepth(tex, halfPx, fullMax);
-  if (b.y < 0.99999 || b.x >= 0.99999 || camKmY >= 0.0) { return b.x; }
+  if (b.y < SKY_D || b.x >= SKY_D || camKmY >= 0.0) { return b.x; }
   let entryKm = select(1e9, -camKmY / max(rd.y, 1e-4), rd.y > 1e-4);
   let geoKm = viewZFromDepth(b.x, near, far) / max(cosFwd, 1e-4) / 1000.0;
   return select(b.x, 1.0, geoKm < entryKm);

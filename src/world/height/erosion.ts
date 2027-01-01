@@ -58,7 +58,7 @@ function hash2(ix: number, iz: number, seed: number, out: Float64Array): void {
 
 const HSCR = new Float64Array(2);
 /** Phacelle noise: (cos, sin, side.x, side.y); side = d(phase)/dp direction x freq x tau. */
-function phacelle(px: number, pz: number, dx: number, dz: number, cellScale: number, seed: number, normalization: number, out: Float64Array): void {
+export function phacelle(px: number, pz: number, dx: number, dz: number, cellScale: number, seed: number, normalization: number, out: Float64Array): void {
   const sx = -dz * cellScale * TAU;
   const sz = dx * cellScale * TAU;
   const offset = 0.25 * TAU;

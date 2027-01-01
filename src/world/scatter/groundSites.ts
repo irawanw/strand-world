@@ -24,7 +24,7 @@
 import type { HeightField } from '../height/height';
 import type { FieldProbe } from '../materials/splat';
 import { fieldRecordAt, type FieldRecordIndex } from '../habitat/fieldRecord';
-import { oakSites, type OakSitesOpts } from './oakSites';
+import { landShare, oakSites, STEEP_DEG, type OakSitesOpts } from './oakSites';
 import { hashString } from '../../core/rng';
 import { hash3 } from '../noise/hashNoise';
 
@@ -67,6 +67,8 @@ export interface ClumpRules {
   readonly seaMinM: number;
   readonly trailCoreM: number;
   readonly rockCoreM: number;
+  readonly steepDeg?: number;
+  readonly land?: OakSitesOpts['layer']['land'];
 }
 
 /**
@@ -77,7 +79,7 @@ export interface ClumpRules {
  * rock cores (the same numbers oakSites enforces on centres). Member scale
  * jitters +-20 % around the centre's.
  */
-export function expandClumps(height: Pick<HeightField, 'heightAt'>, fields: FieldProbe,
+export function expandClumps(height: Pick<HeightField, 'heightAt' | 'clearAt' | 'treesAt'>, fields: FieldProbe,
   index: FieldRecordIndex, rec: Float32Array, salt: number,
   n: readonly [number, number], sigmaM: number, rules: ClumpRules): Float32Array {
   const out: number[] = [];
@@ -96,9 +98,9 @@ export function expandClumps(height: Pick<HeightField, 'heightAt'>, fields: Fiel
       const r = sig * wide * Math.sqrt(-2 * Math.log(u1)), a = 2 * Math.PI * u2;
       const x = cx + r * Math.cos(a), z = cz + r * Math.sin(a);
       const y = height.heightAt(x, z);
-      if (y < rules.seaMinM) continue;
+      if (y < rules.seaMinM || (height.clearAt?.(x, z) ?? 0) > 0.4 || landShare(height, rules.land, x, z) < 0.3) continue;
       const fr = fieldRecordAt(height, fields, index, x, z);
-      if (fr.slopeDeg >= 38) continue;
+      if (fr.slopeDeg >= (rules.steepDeg ?? STEEP_DEG)) continue;
       if (rules.trailCoreM > 0 && index.trail && fr.trailDistM < rules.trailCoreM) continue;
       if (rules.rockCoreM > 0 && index.rock && fr.rockDistM < rules.rockCoreM) continue;
       out.push(x, y, z, hash3(id, j, 34) * 6.2832, rec[i + 4]! * (0.8 + 0.4 * hash3(id, j, 35)), 0);
@@ -132,7 +134,7 @@ export function thinByGap(rec: Float32Array, gapM: number): Float32Array {
 }
 
 /** Habitat ground-plant sites as stride-6 records (see the header). */
-export function groundSites(height: Pick<HeightField, 'heightAt'>,
+export function groundSites(height: Pick<HeightField, 'heightAt' | 'clearAt' | 'treesAt'>,
   fields: FieldProbe, index: FieldRecordIndex, o: GroundSitesOpts): Float32Array {
   // Every inherited field is named exactly as oakSites names it.
   const { spacingM, purpose, jitter, scoreMod, clumpPlants, clumpSigmaM, minGapM, ...rest } = o;
@@ -144,6 +146,6 @@ export function groundSites(height: Pick<HeightField, 'heightAt'>,
   const thin = (r: Float32Array): Float32Array => minGapM ? thinByGap(r, minGapM) : r;
   if (!clumpPlants || !clumpSigmaM || clumpSigmaM <= 0) return thin(centres);
   return thin(expandClumps(height, fields, index, centres, purposeSalt(purpose), clumpPlants, clumpSigmaM, {
-    seaMinM: o.seaLevelM + o.shoreSetbackM, trailCoreM: o.trailCoreM, rockCoreM: o.rockCoreM
+    seaMinM: o.seaLevelM + o.shoreSetbackM, trailCoreM: o.trailCoreM, rockCoreM: o.rockCoreM, steepDeg: o.layer.steepDeg ?? STEEP_DEG, land: o.layer.land
   }));
 }

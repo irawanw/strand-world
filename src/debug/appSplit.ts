@@ -15,10 +15,11 @@
  * own private managers (r186); an absent one is skipped, never fatal, and every wrapper
  * calls through with the same `this` and arguments.
  * How to change safely: keep the wrappers additive; a missing counter must read 0. */
+import { pageSearch } from '../core/pageSearch';
 // 12-16: armed by `?split=1` only. It wraps three's per-render-object managers with
 // performance.now() pairs (tens of thousands of calls a frame at the coast cam), which
 // cost real fps; `?debug=1` (the HUD + panel) must run at the shipped frame rate.
-const ARMED = typeof location !== 'undefined' && new URLSearchParams(location.search).get('split') === '1';
+const ARMED = typeof location !== 'undefined' && new URLSearchParams(pageSearch()).get('split') === '1';
 
 const MANAGERS = ['nodes', 'bindings', 'geometries', 'pipelines', 'direct'] as const;
 type Mgr = (typeof MANAGERS)[number];

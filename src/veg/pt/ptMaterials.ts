@@ -23,6 +23,7 @@
  * PT.2 (playbook: "TSL bark (normal/ORM maps)").
  * How to change safely: keep coefficients identical to wind.js / tree.js
  * leafLight; advance wind.update + setSun from the owning page/system. */
+import { pageSearch } from '../../core/pageSearch';
 import { REAL_V1 } from '../../config/realism';
 import { CANOPY_V1, MESH_LEAF_V1, canopyOn } from '../../config/canopy';
 import * as THREE from 'three';
@@ -36,7 +37,10 @@ import { BWIND_RANGE_M } from './branchWind';
 import type { PtBranchWind, PtForbSway } from '../../config/ptWind';
 import { cloudShadowAtTsl } from '../../render/tsl/cloudShadowTsl';
 import { terrainLightRatioAt } from '../../render/tsl/slopeKeyTsl';
+import { placePlant, plantMatrix } from './plantMesh';
+import { makePlantValues, own, plantDrivers, plantNodes } from './plantValues';
 import { instanceMatrixOf, type NodeBuilderLike } from './ptInstanceMatrix';
+import { arrivalTsl } from '../../render/tsl/arrivalTsl';
 import { crownTintTsl, yawFromInstanceTsl } from './crownTintTsl';
 /** CP3: multiply only the direct sun key on the PT tree mesh by the cloud sheet shade
  *  (the per-instance vertex varying), leaving the hemisphere sky fill untouched. */
@@ -50,7 +54,10 @@ class CloudKeyLightingModel extends PhysicalLightingModel {
   override direct(data: Parameters<PhysicalLightingModel['direct']>[0],
     builder: Parameters<PhysicalLightingModel['direct']>[1]): void {
     const lc = data.lightColor as unknown as Node<'vec3'>;
+    const shine = (data.reflectedLight as unknown as { directSpecular: Node<'vec3'> & { assign(v: unknown): void } }).directSpecular;
+    const was = shine.toVar();
     super.direct({ ...data, lightColor: lc.mul(this.cloudKey).mul(this.sunVis) as never }, builder);
+    if (canopyOn()) shine.assign(T.mix(was, shine, T.float(CANOPY_V1.glint)));
   }
   /** CP7-B2: scale the WHOLE lit colour (direct + indirect + specular) by the terrain
    *  irradiance ratio at the tree base; emissive nodes are scaled separately below. */
@@ -79,6 +86,8 @@ export interface PtMaterials {
   setSun(dirToSun: THREE.Vector3, color: THREE.Color, intensity: number): void;
   /** Sky/ground ambient colours (shared U.uSkyColor/uGroundColor) for the bark fill. */
   setAmbient(sky: THREE.Color, ground: THREE.Color): void;
+  /** Frees the materials and the species' maps. */
+  dispose(): void;
 }
 /** Shared with the PT.8c impostor bake (same texel wrapping/colour rules). */
 export function ptMapTexture(m: PtWireMap, srgb: boolean, repeat: boolean): THREE.DataTexture {
@@ -98,12 +107,13 @@ export function ptMapTexture(m: PtWireMap, srgb: boolean, repeat: boolean): THRE
  * store depth), so a basic node material carrying the SAME wind positionNode plus
  * the leaf cutout discard is the whole job - no packed-depth fragment needed.
  */
-function makeDepthTwin(windNode: unknown, leafAlbedo: THREE.DataTexture | null): MeshBasicNodeMaterial {
+function makeDepthTwin(leafAlbedo: THREE.DataTexture | null): MeshBasicNodeMaterial {
   const m = new MeshBasicNodeMaterial(leafAlbedo ? { map: leafAlbedo, alphaTest: 0.43, side: THREE.DoubleSide } : {});
-  m.positionNode = windNode as never;
   m.colorWrite = false;
   return m;
 }
+const ownMap = (path: string): Node<'vec4'> => own(path, 'texture') as Node<'vec4'>;
+
 /**
  * Leaf diffuse + back-light nodes (PT.3b world parity). Diffuse = albedo x vertex
  * tint rescaled to mean 1 (probed mean 0.5 - the halving read near-black in-world),
@@ -111,17 +121,16 @@ function makeDepthTwin(windNode: unknown, leafAlbedo: THREE.DataTexture | null):
  * white*sqrt(brightness)). Back-light at the hero material's gains: VEG_LEAF_TRANSMIT
  * 0.35 x max(0,-N.L) plus the forward-scatter lobe 0.3 x pow(max(V.-L),8).
  */
-function makeLeafLightNodes(leafAlbedo: THREE.DataTexture, sunDir: Node<'vec3'>, sunColor: Node<'vec3'>,
+function makeLeafLightNodes(sunDir: Node<'vec3'>, sunColor: Node<'vec3'>,
   grade: { satGain: number; gain: number; fill: number; sky: Node<'vec3'>; ground: Node<'vec3'>;
-    orm: THREE.DataTexture; ao: Node<'float'>; tint?: Node<'vec3'>;
-    leafTint?: readonly [number, number, number] | undefined } | null = null) {
+    ao: Node<'float'>; tint?: Node<'vec3'> } | null = null) {
   // FLY CP4 T2: saturation lift around luma + canopy gain on the leaf albedo (mesh side of the
   // same grade the impostor applies to its lit colour; linear luma is preserved by the lift).
   const gr = (rgb: Node<'vec3'>): Node<'vec3'> => {
     if (!grade) return rgb;
     // user 12-29: the per-tree crown tint (crownTintTsl), at the albedo like the impostor's
     if (grade.tint) rgb = rgb.mul(grade.tint) as Node<'vec3'>;
-    rgb = rgb.mul(T.vec3(...(grade.leafTint ?? MESH_LEAF_V1.tint))) as Node<'vec3'>;
+    rgb = rgb.mul(own('userData.plant.leafTint', 'vec3') as Node<'vec3'>) as Node<'vec3'>;
     const lum = T.dot(rgb, T.vec3(0.2126, 0.7152, 0.0722));
     // MESH_LEAF_V1.lift: mesh-only lift (user 12-28: crowns read far darker than the impostors).
     const sat = T.mix(T.vec3(lum), rgb, T.float(grade.satGain * MESH_LEAF_V1.sat)) as Node<'vec3'>;
@@ -134,21 +143,21 @@ function makeLeafLightNodes(leafAlbedo: THREE.DataTexture, sunDir: Node<'vec3'>,
   // stems crushed to black. The emissive term is NOT touched by the material's
   // vertexColors, so it keeps its own single tint multiply.
   const colorNode = T.Fn(() => {
-    const c = T.texture(leafAlbedo, T.uv());
+    const c = ownMap('map');
     const rgb = gr(c.rgb.mul(2) as Node<'vec3'>);
     const brightness = T.dot(rgb, T.vec3(0.2126, 0.7152, 0.0722));
     const under = T.mix(rgb, T.vec3(1).mul(T.sqrt(T.max(brightness, 0))), 0.15);
     return T.vec4(T.select(T.frontFacing, rgb, under), c.a);
   })();
   const emissiveNode = T.Fn(() => {
-    const diffuse = gr(T.texture(leafAlbedo, T.uv()).rgb.mul(T.vertexColor().rgb).mul(2) as Node<'vec3'>);
+    const diffuse = gr(ownMap('map').rgb.mul(T.vertexColor().rgb).mul(2) as Node<'vec3'>);
     const nl = T.dot(T.normalWorld, sunDir), back = T.max(nl.negate(), 0);
     const viewDir = T.normalize(T.cameraPosition.sub(T.positionWorld)), fwd = T.pow(T.max(T.dot(viewDir, sunDir.negate()), 0), 8);
     const trans = diffuse.mul(sunColor).mul(T.float(0.35).mul(back).add(T.float(0.3).mul(fwd)));
     if (!grade) return trans;
     const raw = trans.mul(grade.ao);
     if (grade.fill <= 0) return raw;
-    const ao = T.texture(grade.orm, T.uv()).r;
+    const ao = ownMap('userData.plant.leafOrm').r;
     const hemi = T.mix(grade.ground, grade.sky, T.normalWorld.y.mul(0.5).add(0.5));
     const est = diffuse.mul(T.max(nl, 0).mul(sunColor).add(hemi.mul(ao))).mul(T.float(1 / Math.PI)).add(trans).mul(grade.ao);
     // user 12-29 "keep shading each tree": the sky floor follows the crown AO too, or every
@@ -181,47 +190,12 @@ function makeRootShade(vRoot: Node<'vec3'>): Node<'float'> {
     return sunShadowAtTsl(vRoot, T.vec3(0, 1, 0), vz, TERRAIN_TSL).mul(forestShadeMap.term(vRoot));
   })() as Node<'float'>;
 }
-/** Wind/sun uniforms (their windUniforms() shape, as TSL uniform nodes) + drivers. */
-function makeWindUniforms(heightM: number) {
-  const uTime = T.uniform(0);
-  const uStrength = T.uniform(0);
-  const uFlutter = T.uniform(1);
-  const uFlutterHz = T.uniform(0);
-  const uBreeze = T.uniform(new THREE.Vector2(1, 0));
-  const uHeight = T.uniform(heightM);
-  const uSunDir = T.uniform(new THREE.Vector3(0, 1, 0));
-  const uSunColor = T.uniform(new THREE.Vector3(1, 1, 1));
-  const uSky = T.uniform(new THREE.Vector3(0.5, 0.5, 0.5));
-  const uGround = T.uniform(new THREE.Vector3(0.2, 0.2, 0.2));
-  return {
-    uTime, uStrength, uFlutter, uFlutterHz, uBreeze, uHeight, uSunDir, uSunColor, uSky, uGround,
-    wind: {
-      update(seconds: number, strength = 0.5, opts: { direction?: number; speed?: number; flutter?: number; flutterHz?: number } = {}) {
-        const { direction = 0, speed = 1, flutter = 1, flutterHz = 0 } = opts;
-        const a = (direction * Math.PI) / 180;
-        uTime.value = seconds * speed;
-        uStrength.value = strength;
-        uBreeze.value.set(Math.cos(a), Math.sin(a));
-        uFlutter.value = flutter;
-        uFlutterHz.value = flutterHz;
-      }
-    },
-    setSun(dirToSun: THREE.Vector3, color: THREE.Color, intensity: number): void {
-      uSunDir.value.copy(dirToSun).normalize();
-      uSunColor.value.set(color.r * intensity, color.g * intensity, color.b * intensity);
-    },
-    setAmbient(sky: THREE.Color, ground: THREE.Color): void {
-      uSky.value.set(sky.r, sky.g, sky.b);
-      uGround.value.set(ground.r, ground.g, ground.b);
-    }
-  };
-}
 /** The wind positionNode (bark: isLeaf false; leaf: true). */
 interface CanopyVaryings {
-  c: unknown; h: unknown; yaw?: unknown; cy: number; halfMesh: number;
+  c: unknown; h: unknown; yaw?: unknown; cy: Node<'float'>; halfMesh: Node<'float'>;
 }
-function makeWindPosition(wu: ReturnType<typeof makeWindUniforms>, vRoot: ReturnType<typeof T.varying> | null,
-  instanced: boolean, bw: PtBranchWind | null, forb: PtForbSway | null,
+function makeWindPosition(wu: ReturnType<typeof plantNodes>, vRoot: ReturnType<typeof T.varying> | null,
+  instanced: boolean, placed: boolean, bw: PtBranchWind | null, forb: PtForbSway | null,
   canopyV: CanopyVaryings | null = null, vCloudKey: Node<'float'> | null = null,
   vSlopeRatio: Node<'float'> | null = null): (isLeaf: boolean) => unknown {
   // Their wind.js vertex math (sway branch always; flutter branch leaf-only).
@@ -231,13 +205,14 @@ function makeWindPosition(wu: ReturnType<typeof makeWindUniforms>, vRoot: Return
   // terrain height, weight clamped to 1 everywhere and the whole plant - the oak's
   // trunk too - slid as one block. The height is now taken from the instance's root.
   const { uTime, uStrength, uFlutter, uFlutterHz, uBreeze, uHeight } = wu;
+  const grown = arrivalTsl();
   return (isLeaf: boolean): unknown => T.Fn(((_in: unknown, builder: NodeBuilderLike) => {
     // user 12-18 "bush and new flower are frozen": T.attribute('instanceMatrix') is NOT a
     // geometry attribute in r186 (three builds its own node), so it compiled to a ZERO
     // matrix: scale 0 multiplied every sway away (only the oak's leaf flutter, which has no
     // scale term, moved) and the root was the world origin. instanceMatrixOf() builds the
     // same node three's instancing uses, for the mesh being compiled.
-    const im = instanced ? instanceMatrixOf(builder) : null;
+    const im = placed ? plantMatrix().toVar() : instanced ? instanceMatrixOf(builder) : null;
     // PT.14 CP3: root world = instance origin, assigned in the VERTEX stage
     // (a varying only read in the fragment never evaluates its value node there).
     if (vRoot && im) vRoot.assign(im.mul(T.vec4(0, 0, 0, 1)).xyz);
@@ -287,7 +262,7 @@ function makeWindPosition(wu: ReturnType<typeof makeWindUniforms>, vRoot: Return
         .add(T.vec3(uBreeze.x, 0.35, uBreeze.y).mul(T.cos(t)).mul(0.48));
       out = out.add(flutterVec.mul(tip.mul(T.float(0.78).add(gust.mul(0.27)))));
     }
-    return out;
+    return T.mix(root, out, grown);
   }) as never)();
 }
 /** FLY CP4 T1: lower-crown self-shade factor for the leaf dome and self-shade. */
@@ -302,12 +277,11 @@ function makeCanopyAO(vC: Node<'vec3'>, vH: Node<'float'>): Node<'float'> {
 }
 /** FLY CP4 T1: mesh leaf dome normal - blend the base normal toward the crown-centre direction
  *  (the full leaf keeps its normal map as base; leaf-lite has none), same law as the impostor. */
-function setCanopyNormals(leaf: MeshStandardNodeMaterial, leafLite: MeshStandardNodeMaterial,
-  leafNormal: THREE.Texture, vC: Node<'vec3'>): void {
+function canopyNormals(vC: Node<'vec3'>): { mapped: unknown; plain: unknown } {
   const canopyNormal = (mapped: boolean): unknown => T.Fn(() => {
     const TN = T as unknown as { normalMap(t: unknown, s: unknown): Node<'vec3'>;
       negateOnBackSide(n: unknown): Node<'vec3'>; normalViewGeometry: Node<'vec3'> };
-    const base = mapped ? TN.normalMap(T.texture(leafNormal, T.uv()), T.vec2(1, 1))
+    const base = mapped ? TN.normalMap(ownMap('normalMap'), T.vec2(1, 1))
       : TN.negateOnBackSide(TN.normalViewGeometry);
     const pos = T.positionWorld, domeW = T.normalize(pos.sub(vC));
     const domeV = T.normalize(T.cameraViewMatrix.mul(T.vec4(domeW, 0)).xyz);
@@ -316,8 +290,7 @@ function setCanopyNormals(leaf: MeshStandardNodeMaterial, leafLite: MeshStandard
       T.smoothstep(T.float(CANOPY_V1.domeKFarM[0]), T.float(CANOPY_V1.domeKFarM[1]), viewZ));
     return T.normalize(T.mix(T.normalize(base), domeV, k));
   })();
-  leaf.normalNode = canopyNormal(true) as never;
-  leafLite.normalNode = canopyNormal(false) as never;
+  return { mapped: canopyNormal(true), plain: canopyNormal(false) };
 }
 /** Plain lit pair: opaque bark + alpha-tested double-sided leaf cards.
  *  PT.14 CP3 opts.groundShade (ground plants only, never the oak stand): the
@@ -329,19 +302,87 @@ function setCanopyNormals(leaf: MeshStandardNodeMaterial, leafLite: MeshStandard
  *  floor so the petal stays matte (leaves follow the same material). */
 export const leafRoughFloorFor = (species: string): number | undefined =>
   species === 'oxeye' ? 0.92 : undefined;
-export function ptMaterials(maps: PtWireMaps, heightM: number,
-  opts?: { groundShade?: boolean; leafRoughFloor?: number | undefined;
-    /** the meshes are InstancedMesh (world-placed instances) */
-    instanced?: boolean;
-    /** per-branch wind (the geometry carries 'bwind'); null/absent = TreeGen's height bend */
-    branch?: PtBranchWind | null;
-    /** no 'bwind' (flowers, ferns): bend the whole plant like our forb stems instead of
-     *  TreeGen's height bend; wind.update strength = perMps x mean wind m/s */
-    forb?: PtForbSway | null;
-    /** FLY CP4: crown dome light + lower-crown self-shade on the leaves (PT tree only) */
-    canopy?: boolean;
-    /** near-leaf colour that lands the crown on its own far picture (absent = MESH_LEAF_V1.tint, the oak's) */
-    leafTint?: readonly [number, number, number] | undefined }): PtMaterials {
+interface PtMaterialOpts {
+  groundShade?: boolean; leafRoughFloor?: number | undefined;
+  /** the meshes are InstancedMesh (world-placed instances) */
+  instanced?: boolean;
+  /** the meshes are PlantMesh: every species of a kind draws with one shader */
+  placed?: boolean;
+  /** per-branch wind (the geometry carries 'bwind'); null/absent = TreeGen's height bend */
+  branch?: PtBranchWind | null;
+  /** no 'bwind' (flowers, ferns): bend the whole plant like our forb stems instead of
+   *  TreeGen's height bend; wind.update strength = perMps x mean wind m/s */
+  forb?: PtForbSway | null;
+  /** FLY CP4: crown dome light + lower-crown self-shade on the leaves (PT tree only) */
+  canopy?: boolean;
+  /** near-leaf colour that lands the crown on its own far picture (absent = MESH_LEAF_V1.tint, the oak's) */
+  leafTint?: readonly [number, number, number] | undefined;
+}
+interface PlantGraph {
+  barkColor: unknown; barkEmissive: unknown; leafColor: unknown; leafEmissive: unknown; leafRough: unknown;
+  barkPosition: unknown; leafPosition: unknown; normals: { mapped: unknown; plain: unknown } | null;
+  model: (() => PhysicalLightingModel) | null;
+}
+const graphs = new Map<string, PlantGraph>();
+/** The graph of a kind of plant; the wind arms are config constants, so their text tells them apart. */
+function plantGraph(o: PtMaterialOpts): PlantGraph {
+  const key = JSON.stringify([o.groundShade, o.leafRoughFloor, o.instanced, o.placed, o.branch, o.forb, o.canopy]);
+  let g = graphs.get(key);
+  if (!g) graphs.set(key, g = makePlantGraph(o));
+  return g;
+}
+function makePlantGraph(opts: PtMaterialOpts): PlantGraph {
+  const vRoot = opts.groundShade ? T.varying(T.vec3(0), 'vRoot') : null;
+  const rootShade: Node<'float'> | null = vRoot ? makeRootShade(vRoot) : null;
+  const wu = plantNodes(), { uSunDir, uSunColor, uSky, uGround, uHeight } = wu;
+  // FLY CP4 T1: crown centre + world half-height varyings for the leaf dome and self-shade.
+  const cloudMat = opts.canopy === true, canopyMat = cloudMat && canopyOn();
+  const vCloudKey = cloudMat ? T.varying(T.float(1), 'canopyCloudKey') as unknown as Node<'float'> : null;
+  const vSlopeRatio = cloudMat ? T.varying(T.float(1), 'ptSlopeRatio') as unknown as Node<'float'> : null;
+  const vCrownC = canopyMat ? T.varying(T.vec3(0), 'canopyCrownC') : null;
+  const vCrownH = canopyMat ? T.varying(T.float(1), 'canopyCrownH') : null;
+  const vTreeYaw = canopyMat ? T.varying(T.float(0), 'canopyTreeYaw') : null;
+  const canopyV = vCrownC && vCrownH
+    ? { c: vCrownC, h: vCrownH, yaw: vTreeYaw, cy: uHeight.mul(CANOPY_V1.crownCyM / 12), halfMesh: uHeight.mul(CANOPY_V1.crownHalfM / 25) }
+    : null;
+  const windPosition = makeWindPosition(wu, vRoot, vRoot !== null || opts.instanced === true, opts.placed === true, opts.branch ?? null,
+    opts.forb ?? null, canopyV, vCloudKey, vSlopeRatio);
+  // No vertexColors on bark (PT.2 review): the wood 'color' attribute is a
+  // green-biased tint (mean 0.6/0.7/0.6, probed) whose multiply reads as teal
+  // patches on the trunk; their editor's bark shader replaces map_fragment and
+  // never lands the same multiply. Leaf tint is neutral grey (mean 0.5) - kept.
+  // The ambient-fill emissive sits at the hero's hemisphere level (sky/ground mix x 0.4) so the
+  // shadow side keeps the sky fill the hero bark gets from hemiLambertAO.
+  const barkFill = T.Fn(() => ownMap('map').rgb
+    .mul(T.mix(uGround, uSky, T.float(0.5).add(T.normalWorld.y.mul(0.5)))).mul(0.4))() as Node<'vec3'>;
+  // ?gshDbg=4: shade probe (grey = rootShade) on bark+leaf diffuse.
+  const probe = rootShade && typeof location !== 'undefined' && new URLSearchParams(pageSearch()).get('gshDbg') === '4'
+    ? T.Fn(() => T.vec4(T.vec3(rootShade), 1))() : null;
+  const canopyAO = canopyMat ? makeCanopyAO(vCrownC as Node<'vec3'>, vCrownH as Node<'float'>) : null;
+  const sunVis = cloudMat ? makeSunVis() : null;
+  const sunKey = vCloudKey && sunVis ? uSunColor.mul(vCloudKey).mul(sunVis) : uSunColor;
+  const leafNodes = makeLeafLightNodes(uSunDir, sunKey,
+    canopyMat ? { satGain: CANOPY_V1.satGain, gain: CANOPY_V1.gain, fill: CANOPY_V1.fill, sky: uSky,
+      ground: uGround, ao: canopyAO as Node<'float'>, tint: crownTintTsl(vTreeYaw as unknown as Node<'float'>) } : null);
+  const shade = rootShade ?? canopyAO;
+  const leafColor: unknown = probe ?? (!shade ? leafNodes.colorNode : T.Fn(() => {
+    const c = leafNodes.colorNode as Node<'vec4'>, lit = rootShade ? c.rgb.mul(rootShade) : c.rgb;
+    return T.vec4(canopyAO ? lit.mul(canopyAO) : lit, c.a);
+  })());
+  return {
+    // PT.14 CP3: bark diffuse takes the root shade (emissive fill stays unshaded,
+    // the sky-fill the hero bark gets - shade cools toward sky, never black).
+    barkColor: probe ?? (rootShade ? T.Fn(() => ownMap('map').rgb.mul(rootShade))() : null),
+    barkEmissive: vSlopeRatio ? barkFill.mul(vSlopeRatio) : barkFill,
+    leafColor, leafEmissive: vSlopeRatio ? (leafNodes.emissiveNode as Node<'vec3'>).mul(vSlopeRatio) : leafNodes.emissiveNode,
+    leafRough: opts.leafRoughFloor !== undefined ? T.clamp(T.materialRoughness, T.float(opts.leafRoughFloor), 1) : null,
+    barkPosition: windPosition(false), leafPosition: windPosition(true),
+    normals: canopyV ? canopyNormals(vCrownC as Node<'vec3'>) : null,
+    model: vCloudKey && vSlopeRatio ? () => new CloudKeyLightingModel(vCloudKey, vSlopeRatio, sunVis ?? T.float(1)) : null
+  };
+}
+
+export function ptMaterials(maps: PtWireMaps, heightM: number, opts: PtMaterialOpts = {}): PtMaterials {
   const barkAlbedo = ptMapTexture(maps.bark.albedo, true, true);
   const barkNormal = ptMapTexture(maps.bark.normal, false, true);
   const barkOrm = ptMapTexture(maps.bark.orm, false, true);
@@ -350,104 +391,47 @@ export function ptMaterials(maps: PtWireMaps, heightM: number,
   const leafAlbedo = ptMapTexture(maps.leaf.albedo, true, false);
   const leafNormal = ptMapTexture(maps.leaf.normal, false, false);
   const leafOrm = ptMapTexture(maps.leaf.orm, false, false);
-  const vRoot = opts?.groundShade ? T.varying(T.vec3(0), 'vRoot') : null;
-  const rootShade: Node<'float'> | null = vRoot ? makeRootShade(vRoot) : null;
-  // FLY CP4 T1: crown centre + world half-height varyings for the leaf dome and self-shade.
-  const cloudMat = opts?.canopy === true;
-  const vCloudKey = cloudMat ? T.varying(T.float(1), 'canopyCloudKey') as unknown as Node<'float'> : null;
-  const vSlopeRatio = cloudMat ? T.varying(T.float(1), 'ptSlopeRatio') as unknown as Node<'float'> : null;
-  const canopyMat = opts?.canopy === true && canopyOn();
-  const vCrownC = canopyMat ? T.varying(T.vec3(0), 'canopyCrownC') : null;
-  const vCrownH = canopyMat ? T.varying(T.float(1), 'canopyCrownH') : null;
-  const vTreeYaw = canopyMat ? T.varying(T.float(0), 'canopyTreeYaw') : null;
-  const canopyV = canopyMat && vCrownC && vCrownH
-    ? { c: vCrownC, h: vCrownH, yaw: vTreeYaw, cy: CANOPY_V1.crownCyM / 12 * heightM, halfMesh: CANOPY_V1.crownHalfM / 25 * heightM }
-    : null;
-  const wu = makeWindUniforms(heightM);
-  const { uSunDir, uSunColor, uSky, uGround } = wu;
-  const windPosition = makeWindPosition(wu, vRoot, vRoot !== null || opts?.instanced === true, opts?.branch ?? null,
-    opts?.forb ?? null, canopyV, vCloudKey, vSlopeRatio);
-  // No vertexColors on bark (PT.2 review): the wood 'color' attribute is a
-  // green-biased tint (mean 0.6/0.7/0.6, probed) whose multiply reads as teal
-  // patches on the trunk; their editor's bark shader replaces map_fragment and
-  // never lands the same multiply. Leaf tint is neutral grey (mean 0.5) - kept.
+  const g = plantGraph(opts), values = makePlantValues(heightM, opts.leafTint ?? MESH_LEAF_V1.tint, leafOrm);
   // PT.4: aoMapIntensity 0.55 (hero spends AO at mix(1,ao,0.35) on the key; the
-  // packed ORM occlusion crushed backlit trunks to near-black) + an ambient-fill
-  // emissive term at the hero's hemisphere level (sky/ground mix x 0.4) so the
-  // shadow side keeps the sky fill the hero bark gets from hemiLambertAO.
+  // packed ORM occlusion crushed backlit trunks to near-black).
   const bark = new MeshStandardNodeMaterial({
     map: barkAlbedo, normalMap: barkNormal, roughnessMap: barkOrm, aoMap: barkOrm, aoMapIntensity: 0.55,
     roughness: 1, metalness: 0
   });
-  const barkFill = T.Fn(() => T.texture(barkAlbedo, T.uv()).rgb
-    .mul(T.mix(uGround, uSky, T.float(0.5).add(T.normalWorld.y.mul(0.5)))).mul(0.4))() as Node<'vec3'>;
-  bark.emissiveNode = (vSlopeRatio ? barkFill.mul(vSlopeRatio) : barkFill) as never;
-  // PT.14 CP3: bark diffuse takes the root shade (emissive fill stays unshaded,
-  // the sky-fill the hero bark gets - shade cools toward sky, never black).
-  if (rootShade) {
-    bark.colorNode = T.Fn(() => T.texture(barkAlbedo, T.uv()).rgb.mul(rootShade))() as never;
-  }
-  // ?gshDbg=4: shade probe (grey = rootShade) on bark+leaf diffuse.
-  const shadeDbg = opts?.groundShade && typeof location !== 'undefined' && new URLSearchParams(location.search).get('gshDbg') === '4';
-  if (shadeDbg && rootShade) {
-    bark.colorNode = T.Fn(() => T.vec4(T.vec3(rootShade), 1))() as never;
-  }
-  bark.positionNode = windPosition(false) as never;
+  bark.emissiveNode = g.barkEmissive as never;
+  bark.colorNode = g.barkColor as never;
   const leafParams = {
     map: leafAlbedo, normalMap: leafNormal, roughnessMap: leafOrm, aoMap: leafOrm,
-    roughness: 1, metalness: 0, vertexColors: true,
-    alphaTest: 0.43, side: THREE.DoubleSide
-  };
+    roughness: 1, metalness: 0, vertexColors: true, alphaTest: 0.43, side: THREE.DoubleSide };
   // PT.16 00:05: species with a matte flower (oxeye) take a physical material with
   // specularIntensity 0 - a roughness floor still left a plastic sheen on white
   // rays and the gold dome; spec 0 is the near-head shader's "no specular" rule.
-  const leaf = opts?.leafRoughFloor !== undefined
+  const leaf = opts.leafRoughFloor !== undefined
     ? new MeshPhysicalNodeMaterial({ ...leafParams, specularIntensity: 0 })
     : new MeshStandardNodeMaterial(leafParams);
-  const canopyAO = canopyMat ? makeCanopyAO(vCrownC as Node<'vec3'>, vCrownH as Node<'float'>) : null;
-  const sunVis = cloudMat ? makeSunVis() : null;
-  const sunKey = vCloudKey && sunVis ? uSunColor.mul(vCloudKey).mul(sunVis) : uSunColor;
-  const leafNodes = makeLeafLightNodes(leafAlbedo, uSunDir, sunKey,
-    canopyMat ? { satGain: CANOPY_V1.satGain, gain: CANOPY_V1.gain, fill: CANOPY_V1.fill, sky: uSky,
-      ground: uGround, orm: leafOrm, ao: canopyAO as Node<'float'>, leafTint: opts?.leafTint,
-      tint: crownTintTsl(vTreeYaw as unknown as Node<'float'>) } : null);
-  const leafBase: unknown = rootShade ? T.Fn(() => {
-    const c = leafNodes.colorNode as Node<'vec4'>;
-    return T.vec4(c.rgb.mul(rootShade), c.a);
-  })() : leafNodes.colorNode;
-  const leafColor: unknown = !canopyAO ? leafBase : T.Fn(() => {
-    const c = leafBase as Node<'vec4'>;
-    return T.vec4(c.rgb.mul(canopyAO), c.a);
-  })();
-  const leafEmissive: unknown = vSlopeRatio ? (leafNodes.emissiveNode as Node<'vec3'>).mul(vSlopeRatio) : leafNodes.emissiveNode;
-  leaf.colorNode = leafColor as never;
-  if (shadeDbg && rootShade) {
-    leaf.colorNode = T.Fn(() => T.vec4(T.vec3(rootShade), 1))() as never;
-  }
-  leaf.roughnessNode = opts?.leafRoughFloor !== undefined
-    ? T.clamp(T.materialRoughness, T.float(opts.leafRoughFloor), 1) as never
-    : null;
-  leaf.emissiveNode = leafEmissive as never;
-  leaf.positionNode = windPosition(true) as never;
+  leaf.roughnessNode = g.leafRough as never;
   // PT.8i arm b (leaf-lite): same colour/emissive/wind nodes, no normal map.
-  const leafLite = makeLeafLite(leafAlbedo, leafOrm, leafColor, leafEmissive, leaf.positionNode);
-  if (canopyV) setCanopyNormals(leaf, leafLite, leafNormal, vCrownC as Node<'vec3'>);
-  if (vCloudKey && vSlopeRatio) {
-    const vis = sunVis ?? T.float(1);
-    const cloudModel = (): PhysicalLightingModel => new CloudKeyLightingModel(vCloudKey, vSlopeRatio, vis);
-    bark.setupLightingModel = cloudModel; leaf.setupLightingModel = cloudModel; leafLite.setupLightingModel = cloudModel;
-  }
+  const leafLite = makeLeafLite(leafAlbedo, leafOrm);
+  for (const m of [leaf, leafLite]) { m.colorNode = g.leafColor as never; m.emissiveNode = g.leafEmissive as never; }
+  if (g.normals) { leaf.normalNode = g.normals.mapped as never; leafLite.normalNode = g.normals.plain as never; }
+  if (g.model) for (const m of [bark, leaf, leafLite]) m.setupLightingModel = g.model;
   // user 12-14 "dots moving": with MSAA the leaf alpha test becomes alpha-to-coverage (three's
   // NodeMaterial turns alphaTest into smoothstep(test, test + fwidth(a), a) then) - leaf
   // edges resolve over the 4 samples instead of flipping whole pixels. ?ptA2C=0 = old cut.
-  const a2c = REAL_V1.post.msaaSamples > 0 && (typeof location === 'undefined' || new URLSearchParams(location.search).get('ptA2C') !== '0');
+  const a2c = REAL_V1.post.msaaSamples > 0 && (typeof location === 'undefined' || new URLSearchParams(pageSearch()).get('ptA2C') !== '0');
   leaf.alphaToCoverage = a2c; leafLite.alphaToCoverage = a2c;
   // PT.4 shadow twins (makeDepthTwin helper below): identical wind displacement
   // so the cast shadow sways with the crown; leaf twin alpha-tests at 0.43.
-  const barkDepth = makeDepthTwin(windPosition(false), null);
-  const leafDepth = makeDepthTwin(windPosition(true), leafAlbedo);
-  return { bark, leaf, leafLite, barkDepth, leafDepth, wind: wu.wind, setSun: wu.setSun, setAmbient: wu.setAmbient,
-    windU: { time: wu.uTime, strength: wu.uStrength, height: wu.uHeight } };
+  const barkDepth = makeDepthTwin(null), leafDepth = makeDepthTwin(leafAlbedo);
+  const mats = [bark, leaf, leafLite, barkDepth, leafDepth];
+  for (const m of mats) {
+    m.positionNode = (m === bark || m === barkDepth ? g.barkPosition : g.leafPosition) as never;
+    m.userData.plant = values;
+    if (opts.placed) placePlant(m);
+  }
+  const all = [...mats, barkAlbedo, barkNormal, barkOrm, leafAlbedo, leafNormal, leafOrm];
+  const dispose = (): void => { for (const x of all) x.dispose(); };
+  return { bark, leaf, leafLite, barkDepth, leafDepth, dispose, ...plantDrivers(values) };
 }
 /** user 12-18 per-branch sway (veg/pt/branchWind.ts arms, config/ptWind.ts response):
  *  each limb and each twig cluster swings on its own phase/rate/direction - the forb
@@ -507,7 +491,7 @@ function octDecode(uv: Node<'vec2'>): Node<'vec3'> {
  *  the bend direction rotated per plant; the point drops by d^2 / 2y so stems bend
  *  instead of stretching. Per-plant phase/amp/rate/direction hash off the origin. */
 function forbBend(f: PtForbSway, p: Node<'vec3'>, yLocal: Node<'float'>, weight: Node<'float'>,
-  sc: Node<'float'>, off: Node<'float'>, gust: Node<'float'>, wu: ReturnType<typeof makeWindUniforms>): Node<'vec3'> {
+  sc: Node<'float'>, off: Node<'float'>, gust: Node<'float'>, wu: ReturnType<typeof plantNodes>): Node<'vec3'> {
   const { uTime, uStrength, uBreeze, uHeight } = wu;
   const h = (k: number): Node<'float'> => T.fract(T.sin(off.mul(k).add(k * 0.37)).mul(43758.5453));
   const phase = h(12.9898).mul(6.283185);
@@ -528,17 +512,12 @@ function forbBend(f: PtForbSway, p: Node<'vec3'>, yLocal: Node<'float'>, weight:
  *  without the normal-map fetch. user 12-17 "LOD tree slightly different shading": the
  *  ORM stays (aoMap darkens the hemi fill, roughness sets the gloss; one fetch serves
  *  both) - without it L1/L2 crowns read lighter than L0. ?ptLiteOrm=0 = the old lite. */
-function makeLeafLite(albedo: THREE.Texture, orm: THREE.Texture, color: unknown, emissive: unknown,
-  position: unknown): MeshStandardNodeMaterial {
+function makeLeafLite(albedo: THREE.Texture, orm: THREE.Texture): MeshStandardNodeMaterial {
   const liteOrm = typeof location === 'undefined'
-    || new URLSearchParams(location.search).get('ptLiteOrm') !== '0';
-  const m = new MeshStandardNodeMaterial({
+    || new URLSearchParams(pageSearch()).get('ptLiteOrm') !== '0';
+  return new MeshStandardNodeMaterial({
     map: albedo, roughness: 1, metalness: 0, vertexColors: true,
     ...(liteOrm ? { roughnessMap: orm, aoMap: orm } : {}),
     alphaTest: 0.43, side: THREE.DoubleSide
   });
-  m.colorNode = color as never;
-  m.emissiveNode = emissive as never;
-  m.positionNode = position as never;
-  return m;
 }

@@ -6,7 +6,7 @@
  *   uStoneTex / uMossTex: r = tone (mean 0.5), g = normal along +u, b = normal along +v (down).
  *   uStoneK: x,y = 1/metres of the fine and wide tile, z = grain strength, w = relief strength.
  *   uMossK: x = 1/metres of the tile, y = relief, z = mossy share of a stone in full shade, w = share of the shade rule
- *   uCanopy / uCanopyWin: tree cover 0..1; xy = window origin, z = 1/size, w = 1 once filled.
+ *   uCanopy / uCanopyWin: tree cover 0..1; repeating; xy = origin, z = 1/size, w = 1.
  * Invariants: every read is unconditional or behind a value the mips already flatten: far away the
  *   tone averages to 0.5 (factor 1) and the relief to flat, so there is no fade band and no pop.
  * How to change safely: numbers in config/rockSkin.ts; textures from tools/bake_rock_skin.py. */

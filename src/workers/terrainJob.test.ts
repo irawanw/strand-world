@@ -155,10 +155,8 @@ describe('computeChunk', () => {
       if (v !== 0) nonZero++;
     }
     expect(nonZero).toBeGreaterThan((N * N) / 2);
-    // The parent lattice carries the same curvature: a morphed vertex must shade the
-    // way the coarser neighbour it lands on does.
-    for (let k = 0; k < N * N; k++)
-      expect(c.heightParent![k * STRIDE + 3]).toBe(c.height![k * STRIDE + 3]);
+    // The parent tile's channel a is the land paint (world/earth/cover.ts): none where no satellite map lies.
+    for (let k = 0; k < N * N; k++) expect(c.heightParent![k * STRIDE + 3]).toBe(0);
   });
 
   it('returns null when aborted before the bake starts', () => {

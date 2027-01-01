@@ -9,7 +9,7 @@
 import { clamp, clampToWorld } from './math';
 import { PERF_LOOK_V1 } from '../config/perfLook';
 import { SEA_PASS_CONTENTS, type SeaPassContent } from '../config/waterPasses';
-import { LOD_V1, WORLD_EDGE_MARGIN_M } from '../config/terrain';
+import { WORLD_REACH_M } from '../config/terrain';
 import { FORBS_V1 } from '../config/forbs';
 import { tree3dDefault } from '../config/realism';
 import { NEAR_HEAD_V1, resolveNearHeadArms, type NearHeadArms } from '../config/forbNearHead';
@@ -350,14 +350,13 @@ function parseCam(v: string | null): CamSpec | null {
   if (v === null) return null;
   const parts = v.split(',').map((s) => Number.parseFloat(s));
   if ((parts.length !== 6 && parts.length !== 7) || parts.some((n) => !Number.isFinite(n))) return null;
-  const half = LOD_V1.worldSizeM / 2;
   // Wrap ONLY outside one turn: a value already in [0, 2pi) passes through bit-exact,
   // so a copied URL round-trips (the HUD writes the live rotation.y).
   let yaw = parts[3]!;
   if (yaw < 0 || yaw >= YAW_PERIOD) yaw = ((yaw % YAW_PERIOD) + YAW_PERIOD) % YAW_PERIOD;
   return {
-    x: clampToWorld(parts[0]!, half, WORLD_EDGE_MARGIN_M),
-    z: clampToWorld(parts[1]!, half, WORLD_EDGE_MARGIN_M),
+    x: clampToWorld(parts[0]!, WORLD_REACH_M, 0),
+    z: clampToWorld(parts[1]!, WORLD_REACH_M, 0),
     y: clamp(parts[2]!, -1024, 8192),
     yaw,
     pitch: clamp(parts[4]!, -Math.PI / 2, Math.PI / 2),

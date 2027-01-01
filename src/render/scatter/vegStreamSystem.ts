@@ -132,6 +132,7 @@ export function vegBucketGeometry(src: BucketSource, ib: THREE.InstancedInterlea
 export class VegStreamSystem<A extends { dispose(): void }, M extends { dispose(): void }> implements System {
   readonly name: string;
   readonly ready: Promise<void>;
+  readonly late = true; // cells fade in (vegArrive)
   private assets: A | null = null;
   private mats: M | null = null;
   private scatter: CellScatter | null = null;

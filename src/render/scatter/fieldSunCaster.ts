@@ -14,29 +14,26 @@
  * How to change safely: cost is instances x cascades; widen the radius only with a bench.
  *   This module and the impostor material stay DYNAMIC imports: a static import changed
  *   the bundle's module order and the shared shadow nodes compiled without their sampler. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
+import { forgetDraws } from '../shared/forgetDraws';
 import { REAL_V1 } from '../../config/realism';
 import { registerCaster, FAR_CASCADES } from '../shadow/shadowCasters';
+import { CELL_M } from '../../world/scatter/treeBlocks';
+import type { ForestField } from './forestField';
 import { impostorKeepAt, IMPOSTOR_DENSITY } from '../../config/habitat/compositions/oakWoodland';
 
-const CELL_M = 64;
 /** Crowns beyond the far split still throw shade into it when the sun is low.
  *  Exported so the far shade map's fade end can never drift from this reach. */
 export const SUN_MARGIN_M = 40;
 
-export interface SunCells { ix: number; iz: number; start: number; count: number }
+/** More trees than a 64 m cell can hold on the 5.5 m site lattice. */
+const CELL_MAX = 144;
 
-/** F1.3: same numeric cell key as fieldForestSetup.cellKey (kept local: that module
- *  imports this one dynamically, so a static back-import would cycle). */
-const cellKey = (ix: number, iz: number): number => (ix + 32768) * 65536 + (iz + 32768);
-
-export async function installFieldSunCaster(imp: THREE.Mesh, cells: readonly SunCells[], byKey: Map<number, number>,
-  base: { o: Float32Array; y: Float32Array; s: Float32Array; l: Float32Array | null }): Promise<void> {
-  if (new URLSearchParams(location.search).get('fieldSun') === '0') return;
-  const reach = REAL_V1.shadow.splitM[2] + SUN_MARGIN_M, span = Math.ceil(reach / CELL_M) + 1;
-  const counts = cells.map((c) => c.count).sort((a, b) => b - a);
-  let cap = 0;
-  for (let k = 0; k < Math.min(counts.length, (2 * span + 1) ** 2); k++) cap += counts[k]!;
+export async function installFieldSunCaster(imp: THREE.Mesh, field: ForestField): Promise<void> {
+  if (new URLSearchParams(pageSearch()).get('fieldSun') === '0') return;
+  const reach = REAL_V1.shadow.splitM[2] + SUN_MARGIN_M, { base, table } = field;
+  const cap = (2 * Math.ceil(reach / CELL_M) + 3) ** 2 * CELL_MAX;
   const src = imp.geometry as THREE.InstancedBufferGeometry, geo = new THREE.InstancedBufferGeometry();
   geo.index = src.index;
   for (const [name, a] of Object.entries(src.attributes)) if (!(a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute) geo.setAttribute(name, a);
@@ -45,8 +42,8 @@ export async function installFieldSunCaster(imp: THREE.Mesh, cells: readonly Sun
   const aS = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
   geo.setAttribute('iOrigin', aO); geo.setAttribute('iYaw', aY); geo.setAttribute('iScale', aS);
   // K2: the atlas layer of a multi-variant field (one caster for every variant).
-  const aL = base.l ? new THREE.InstancedBufferAttribute(new Float32Array(cap), 1) : null;
-  if (aL) geo.setAttribute('iLayer', aL);
+  const aL = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
+  geo.setAttribute('iLayer', aL);
   geo.instanceCount = 0;
   const { impostorSunMaterial } = await import('../veg/pack/impostorMaterialTsl');
   const { material, sync } = impostorSunMaterial((imp.material as THREE.ShaderMaterial).uniforms);
@@ -61,13 +58,13 @@ export async function installFieldSunCaster(imp: THREE.Mesh, cells: readonly Sun
   const update = (eye: THREE.Vector3): void => {
     const ix0 = Math.floor((eye.x - reach) / CELL_M), ix1 = Math.floor((eye.x + reach) / CELL_M);
     const iz0 = Math.floor((eye.z - reach) / CELL_M), iz1 = Math.floor((eye.z + reach) / CELL_M);
-    const k = `${ix0},${iz0},${ix1},${iz1}`;
+    const k = `${ix0},${iz0},${ix1},${iz1},${field.version}`;
     if (k === key) return;
     key = k;
     let dst = 0;
     for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
-      const ci = byKey.get(cellKey(ix, iz)); if (ci === undefined) continue;
-      const c = cells[ci]!;
+      const ci = table.at(ix, iz); if (ci < 0) continue;
+      const c = { start: table.start[ci]!, count: table.count[ci]! };
       // PT.8h H4: same distance prefix as the main draw (hash-sorted ranges);
       // within the 200 m reach keep is 1 today, but the rule travels with
       // IMPOSTOR_DENSITY if the reach ever grows. Survivors scale-compensated.
@@ -80,15 +77,16 @@ export async function installFieldSunCaster(imp: THREE.Mesh, cells: readonly Sun
       (aY.array as Float32Array).set(base.y.subarray(c.start, c.start + n), dst);
       if (comp === 1) (aS.array as Float32Array).set(base.s.subarray(c.start, c.start + n), dst);
       else for (let k = 0; k < n; k++) (aS.array as Float32Array)[dst + k] = base.s[c.start + k]! * comp;
-      if (aL && base.l) (aL.array as Float32Array).set(base.l.subarray(c.start, c.start + n), dst);
+      (aL.array as Float32Array).set(base.l.subarray(c.start, c.start + n), dst);
       dst += n;
     }
-    aO.needsUpdate = aY.needsUpdate = aS.needsUpdate = true; if (aL) aL.needsUpdate = true;
+    aO.needsUpdate = aY.needsUpdate = aS.needsUpdate = aL.needsUpdate = true;
     geo.instanceCount = dst;
   };
   // PT.8h H4: FAR_CASCADES - cascade 0 (10 m split) is covered by the mesh
   // pool's own casters; the field impostors only shade cascades 1+2.
-  registerCaster({ provider: () => (geo.instanceCount > 0 ? [sun] : []), depthFor: () => material, cascades: FAR_CASCADES });
+  registerCaster({ provider: () => (geo.instanceCount > 0 ? [sun] : []), depthFor: () => material, cascades: FAR_CASCADES }, geo);
+  src.addEventListener('dispose', () => { sun.removeFromParent(); forgetDraws(sun); geo.dispose(); material.dispose(); });
   imp.userData.sunUpdate = update;
   (window as unknown as { __FIELDSUN?: unknown }).__FIELDSUN = () => ({ drawn: geo.instanceCount, cap, reach });
   console.info(`[HAB S1] field sun caster: reach ${reach} m, cap ${cap} instances, all cascades`);

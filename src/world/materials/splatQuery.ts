@@ -31,6 +31,8 @@ export interface SplatQuery {
   readonly vegMoisture?: number;
   /** canopy density 0..1 (world/materials/fields.ts) */
   readonly forest: number;
+  /** share of open sand or ash a satellite saw here (world/earth/cover.ts); absent = none */
+  readonly sand?: number;
 }
 
 /** One winning layer and its share of the surface. */

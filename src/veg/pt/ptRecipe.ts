@@ -10,6 +10,7 @@
  * How to change safely: add species rows here; builders must not invent seeds. */
 import { hashString, rand } from '../../core/rng';
 import { PT_OAK_LEAF } from '../../config/ptOak';
+import type { PlumeForm } from './plumeGrass';
 import type { PtOakForm } from '../../config/ptOakVariants';
 
 export type PtDetail = 'balanced' | 'closeup';
@@ -30,6 +31,9 @@ export interface PtRecipe {
   /** user 12-17: L2 draws L1's leaf set on L2's wood (woody ground plants -
    * TreeGen's L2 thinning grew 1-in-5 leaves ~2.3x into another plant). */
   readonly l2LeafFromL1?: boolean;
+  /** L2 = TreeGen's own thinned leaves on a three-sided twig skeleton: a third of the usual L2, for bush carpets
+   * that must stay real meshes far out. Its tiers dither into each other (groundTrees.ts fadesTiers). */
+  readonly lightL2?: boolean;
   /** user 12-18: TreeGen leaf overrides passed into rules() (validated there):
    * leafSize (m), leafSpacing (0.55-1.8, lower = more leaves), density (0-1.8). */
   readonly leaf?: { leafSize?: number; leafSpacing?: number; density?: number };
@@ -37,6 +41,8 @@ export interface PtRecipe {
   readonly l2LeafKeep?: number;
   /** user 12-29: TreeGen form overrides of one oak variant (config/ptOakVariants.ts). */
   readonly form?: PtOakForm;
+  /** grown by plumeGrass.ts, not by TreeGen */
+  readonly plume?: PlumeForm;
   /** user 12-29: skip the bark/leaf maps (a later variant reuses variant 0's, ptBuild mapsFrom). */
   readonly noMaps?: boolean;
 }

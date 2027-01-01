@@ -21,6 +21,9 @@
  * How to change safely: keep morph/skirt uniforms in step with the shader
  *   header; never bake heights into geometry (the vertex shader samples them at
  *   the MORPHED position - that is what kills geomorph pops). */
+import { pageSearch } from '../../core/pageSearch';
+import { wasDrawn } from '../drawWhenBuilt';
+import { fineCovers, sameLand } from '../../world/earth/groundWindow';
 import * as THREE from 'three';
 import { traverse, type LodNode } from './quadtree';
 import { buildNodeTemplate } from './nodeGeometry';
@@ -44,9 +47,7 @@ import { FAR_SHELL_V1 } from '../../config/ground/farShells';
 
 /** Metres of slack around the sea plane before a terrain tile counts as wholly on one side
  *  of it (waves, the refraction uv offset, the parent-blend morph). */
-const SEA_PASS_TILE_MARGIN_M = 6;
-/** `?bump=0` debug toggle (plain URL always on). */
-const BUMP_ON = typeof location === 'undefined' ? true : new URLSearchParams(location.search).get('bump') !== '0';
+const SEA_PASS_TILE_MARGIN_M = 6, /* ?bump=0: debug */ BUMP_ON = new URLSearchParams(pageSearch()).get('bump') !== '0';
 
 export type { TileScanRow } from './terrainDiagnostics';
 
@@ -99,7 +100,7 @@ export class TerrainSystem implements System {
     private readonly camera: THREE.PerspectiveCamera,
     private readonly params: Params,
     private readonly config: Config,
-    dem: DemSource | null = null,
+    private readonly dem: DemSource | null = null,
     /** material factory: everything else is identical on both backends */
     private readonly materialBackend: 'webgl' | 'webgpu' = 'webgl'
   ) {
@@ -191,11 +192,12 @@ export class TerrainSystem implements System {
     }
     this.camFrustum.update(cam);
     traverse(cam.position.x, cam.position.z, LOD_V1, this.out, this.frontier, (l, x, z, size) => s.isStreamed(l, x, z, size));
-    this.partIndex.clear();
-    for (const n of this.out) this.partIndex.add(nodeKey(n));
+    this.noteArrivals(nowMs);
     for (const e of s.nodes.values()) { e.mesh.visible = false; if (e.shell) e.shell.visible = false; } // only `out` may show
     this.buildKeepSet();
     this.evictIdle(nowMs);
+    this.followGround();
+    s.easeTiles(nowMs); // before the near tile borrows its host's textures
     const shown = this.showDrawn(nowMs);
     this.uploadPending();
     this.publish(shown, nowMs);
@@ -206,6 +208,13 @@ export class TerrainSystem implements System {
         if (e.shell) e.shell.visible = false;
       }
     }
+  }
+
+  private noteArrivals(nowMs: number): void {
+    const before = this.partIndex, keys = this.out.map(nodeKey);
+    this.store.noteArrivals(before, keys, nowMs);
+    before.clear();
+    for (const key of keys) before.add(key);
   }
 
   /** out + frontier (requested, off-view included: the column the camera
@@ -226,6 +235,19 @@ export class TerrainSystem implements System {
     for (const k of keys) keep.add(k);
     for (const key of [...keep]) {
       for (let p = parentKey(key); p !== null; p = parentKey(p)) keep.add(p);
+    }
+  }
+
+  /** One drawn node a frame: baked before the fine ground window reached all of it, and it does now. */
+  private followGround(): void {
+    const at = this.dem?.map.at;
+    if (!at) return;
+    for (const n of this.out) {
+      const key = nodeKey(n), e = this.store.nodes.get(key);
+      if (!e?.at || e.again || (e.at.cx === at.cx && e.at.cz === at.cz)) continue;
+      if (fineCovers(e.at, n.x, n.z, n.size) || !fineCovers(at, n.x, n.z, n.size)) continue;
+      this.store.rebake(key, n);
+      return;
     }
   }
 
@@ -326,8 +348,7 @@ export class TerrainSystem implements System {
     }
     let host: NodeEntry | null = null;
     for (const n of this.out) {
-      if (n.size !== LOD_V1.minSizeM) continue;
-      if (cx < n.x || cx > n.x + n.size || cz < n.z || cz > n.z + n.size) continue;
+      if (n.size !== LOD_V1.minSizeM || cx < n.x || cx > n.x + n.size || cz < n.z || cz > n.z + n.size) continue;
       const e = this.store.nodes.get(nodeKey(n));
       if (e?.streamed && e.mesh.visible) { host = e; break; }
     }
@@ -336,7 +357,8 @@ export class TerrainSystem implements System {
     const u = host.u;
     dst.uOrigin.value.copy(u.uOrigin.value);
     dst.uSize.value = u.uSize.value;
-    dst.uMorph.value = 0;
+    dst.uMorph.value = u.uArrive?.value ?? 0;
+    if (dst.uArrive && u.uArrive) dst.uArrive.value = u.uArrive.value;
     dst.uMorphCam.value.copy(u.uMorphCam.value);
     dst.uMorphSplit.value = u.uMorphSplit.value;
     dst.uSkirtH.value = u.uSkirtH.value;
@@ -349,8 +371,8 @@ export class TerrainSystem implements System {
     dst.uNormalMid.value = u.uNormalMid.value;
     dst.uNormalLow.value = u.uNormalLow.value;
     dst.uFineAmp!.value = 1;
-    host.mesh.visible = false;
     fine.visible = true;
+    host.mesh.visible = !wasDrawn(fine); // no hole while the near tile's shader is made
   }
 
   private setNodeUniforms(n: LodNode, e: NodeEntry, nowMs: number): void {
@@ -358,7 +380,9 @@ export class TerrainSystem implements System {
     const c = this.camera.position;
     u.uOrigin.value.set(n.x, n.z);
     u.uSize.value = n.size;
-    u.uMorph.value = n.morph;
+    const t = e.arriveMs > 0 ? Math.min(1, (nowMs - e.arriveMs) / TERRAIN_RENDER.arriveMs) : 1, left = 1 - t * t * (3 - 2 * t);
+    u.uMorph.value = Math.max(n.morph, left);
+    if (u.uArrive) u.uArrive.value = left;
     u.uMorphCam.value.set(c.x, c.z); // shading morph keyed on the surface point
     u.uCamXZ.value.set(c.x, c.z);
     u.uMorphSplit.value = LOD_V1.k * n.size;
@@ -379,11 +403,9 @@ export class TerrainSystem implements System {
     let uploaded = 0;
     for (let i = 0; i < TERRAIN_RENDER.uploadsPerFrame && s.pending.length > 0; i++) {
       if (uploaded > 0 && t0 + TERRAIN_RENDER.uploadBudgetMs < performance.now()) break;
-      const res = s.pending.shift();
-      if (res && s.nodes.has(res.key)) {
-        s.applyChunk(res.key, res);
-        uploaded++;
-      }
+      const res = s.pending.shift()!, at = this.dem?.map.at;
+      if (res.at && at && !sameLand(res.at, at)) s.drop(res.key); // baked before the journey: asked for again
+      else if (s.nodes.has(res.key)) { s.applyChunk(res.key, res); uploaded++; }
     }
     p.uploaded = uploaded;
     p.uploadMs = performance.now() - t0;
@@ -427,6 +449,9 @@ export class TerrainSystem implements System {
   aliasStats(): AliasStats {
     return this.diag.alias(this.config.seed, this.camera, this.renderer.domElement.height);
   }
+
+  /** Called behind the flight picture (app/travel.ts). */
+  async renew(): Promise<void> { this.store.dropAll(); }
 
   dispose(): void {
     this.store.dispose();

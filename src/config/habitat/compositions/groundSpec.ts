@@ -5,6 +5,8 @@
  * Invariants: data shapes only - no rows here.
  * How to change safely: a new optional field must mean "as before" when absent. */
 import type { HabitatLayer } from '../../../world/habitat/composition';
+import type { Crop } from '../../../world/farmPlots';
+import type { PlumeForm } from '../../../veg/pt/plumeGrass';
 import { WATER_V1 } from '../../water';
 import { FOREST_WALK_LAB } from '../../forestWalkLab';
 
@@ -17,6 +19,8 @@ export const SEA_MIN_M = WATER_V1.seaLevelM + FOREST_WALK_LAB.trees.shoreSetback
 export interface GroundSpeciesSpec {
   /** ?gp arm key (`?<key>=0` drops this species) */
   readonly arm: string;
+  /** grows in ploughed fields, row by row (world/farmPlots.ts), and nowhere else: metres between two plants */
+  readonly farm?: { readonly crop: Crop; readonly stepM: number };
   /** true = off unless `?<arm>=1` (lab rows) */
   readonly optIn?: boolean;
   /** TreeGen preset KEY (catalog/trees.ts PT_SPECIES_PRESETS) */
@@ -24,6 +28,8 @@ export interface GroundSpeciesSpec {
   /** display name for logs */
   readonly name: string;
   readonly layer: HabitatLayer;
+  /** the layer's heights are real metres above the sea (absent: metres above the local lowland) */
+  readonly realHeight?: boolean;
   /** site lattice step, metres */
   readonly spacingM: number;
   /** impostor ring radius, metres (0 = near only: no far field) */
@@ -65,9 +71,13 @@ export interface GroundSpeciesSpec {
    * the TreeGen petal blue where the flower lab (ACES) shows the preset's violet
    * #9559dd; this brings the game back to the lab look. Absent = no change. */
   readonly petalTint?: readonly [number, number, number];
+  /** a plumed grass grown by us in place of the kit's crossed cards (veg/pt/plumeGrass.ts) */
+  readonly plume?: PlumeForm;
   /** A real tree: the stand tree's crown light, sun shadows, far bake and wind
    *  (render/ground/groundTrees.ts), its near tiers crossfade, and no blob shadow. */
   readonly tree?: boolean;
+  /** a bush carpet: a light L2 mesh (ptRecipe lightL2), its near tiers crossfade */
+  readonly lightL2?: boolean;
   /** tree rows: linear leaf-colour multiplier of the near mesh, and brightness of the far picture;
    *  together they land the two on each other (measured in game on the same tree) */
   readonly leafTint?: readonly [number, number, number];

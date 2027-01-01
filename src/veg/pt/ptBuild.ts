@@ -17,6 +17,9 @@ import type { PtRecipe } from './ptRecipe';
 // cache keys on it, so any worker or TreeGen change misses the cache (user 12-29 tree variants).
 import PT_WORKER_URL from '../../workers/pt.worker.ts?worker&url';
 
+/** One more pt worker (veg/pt/forestStream.ts). */
+export const spawnPtWorker = (): Worker => new Worker(PT_WORKER_URL, { type: 'module' });
+
 export interface PtWireAttr {
   data: Float32Array | Uint16Array | Uint32Array;
   itemSize: number;
@@ -66,97 +69,6 @@ function toGeometry(w: PtWireGeo): THREE.BufferGeometry {
   return g;
 }
 
-export interface OakSitesInput {
-  seed: number;
-  /** raw DEM bytes (DemSource.bytes), cloned by postMessage - null = procedural-only height */
-  demBytes: ArrayBuffer | null;
-  /** the window's wood map (assets/wood, tools/bake_wood_map.mjs); null = the height rule */
-  woodBytes?: ArrayBuffer | null;
-  /** plain TrailShape object (structured-cloneable) or null */
-  trailShape: unknown;
-  /** candidate extent [minX, minZ, maxX, maxZ] (PT.8c2: the DEM window) */
-  extent: readonly [number, number, number, number];
-}
-
-export interface OakSitesResult {
-  records: Float32Array;
-  count: number;
-  ms: number;
-  /** CP7 B2: 1024^2 RGBA8 world-space terrain normal field (same extent as sites). */
-  normals: Uint8Array | null;
-  slopeN: number;
-  slopeMs: number;
-}
-
-/** PT.8a: habitat oak sites (src/world/scatter/oakSites.ts) computed in the pt
- * worker - the fieldRecordAt pass over ~930k candidates stays off the boot path. */
-export function buildOakSites(input: OakSitesInput): Promise<OakSitesResult> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(PT_WORKER_URL, { type: 'module' });
-    worker.onmessage = (e: MessageEvent) => {
-      worker.terminate();
-      const m = e.data as { error?: string; records?: ArrayBuffer; count?: number; ms?: number;
-        normals?: ArrayBuffer; slopeMs?: number; slopeN?: number };
-      if (m.error || !m.records || !m.count) { reject(new Error(`oakSites failed: ${m.error ?? 'bad reply'}`)); return; }
-      resolve({ records: new Float32Array(m.records), count: m.count, ms: m.ms ?? 0,
-        normals: m.normals ? new Uint8Array(m.normals) : null, slopeN: m.slopeN ?? 1024, slopeMs: m.slopeMs ?? 0 });
-    };
-    worker.onerror = (ev) => { worker.terminate(); reject(new Error(`oakSites worker error: ${ev.message}`)); };
-    worker.postMessage({ kind: 'oakSites', ...input });
-  });
-}
-
-/** Boot split of buildOakSites: n workers each take a contiguous band of candidate
- * rows (same global grid, so the row-order concat is byte-identical to one pass;
- * band 0 also bakes the slope normals). `seat(r)` then runs the K4 slope seat in the
- * same workers on their own band (r = wood base radius x treeScale) and writes the
- * seated y into `records` IN PLACE; `close()` drops the workers without seating. */
-export interface OakSitesPar extends OakSitesResult {
-  seat(r: number): Promise<number>;
-  close(): void;
-}
-
-export async function buildOakSitesPar(input: OakSitesInput, n: number): Promise<OakSitesPar> {
-  const t0 = performance.now();
-  const workers = Array.from({ length: n }, () =>
-    new Worker(PT_WORKER_URL, { type: 'module' }));
-  const close = (): void => { for (const w of workers) w.terminate(); };
-  const ask = <T>(w: Worker, msg: object, take: (m: Record<string, unknown>) => T): Promise<T> =>
-    new Promise<T>((resolve, reject) => {
-      w.onmessage = (e: MessageEvent) => {
-        const m = e.data as Record<string, unknown>;
-        if (m.error) reject(new Error(`oakSites band failed: ${String(m.error)}`)); else resolve(take(m));
-      };
-      w.onerror = (ev) => reject(new Error(`oakSites band worker error: ${ev.message}`));
-      w.postMessage(msg);
-    });
-  let bands: { records: Float32Array; normals: Uint8Array | null; slopeN: number; slopeMs: number }[];
-  try {
-    bands = await Promise.all(workers.map((w, b) => ask(w, { kind: 'oakSites', ...input, band: [b, n], slope: b === 0 },
-      (m) => ({ records: new Float32Array(m.records as ArrayBuffer),
-        normals: m.normals ? new Uint8Array(m.normals as ArrayBuffer) : null,
-        slopeN: (m.slopeN as number | undefined) ?? 1024, slopeMs: (m.slopeMs as number | undefined) ?? 0 }))));
-  } catch (err) { close(); throw err; }
-  const records = new Float32Array(bands.reduce((a, b) => a + b.records.length, 0));
-  const offs: number[] = [];
-  for (let b = 0, o = 0; b < n; o += bands[b]!.records.length, b++) { offs.push(o); records.set(bands[b]!.records, o); }
-  if (records.length === 0) { close(); throw new Error('oakSites failed: no sites'); }
-  const seat = async (r: number): Promise<number> => {
-    const s0 = performance.now();
-    try {
-      await Promise.all(workers.map((w, b) => ask(w, { kind: 'oakSeat', r }, (m) => {
-        // only y (the seat's output): the caller may have rescaled records[i*6+4] meanwhile
-        // (tree variant sizes), and the worker copy still holds the grid scale
-        const src = new Float32Array(m.records as ArrayBuffer), o = offs[b]!;
-        for (let i = 1; i < src.length; i += 6) records[o + i] = src[i]!;
-      })));
-    } finally { close(); }
-    return performance.now() - s0;
-  };
-  return { records, count: records.length / 6, ms: performance.now() - t0, normals: bands[0]!.normals,
-    slopeN: bands[0]!.slopeN, slopeMs: bands[0]!.slopeMs, seat, close };
-}
-
 /** Build the full-plan L0/L1/L2 LODs + bark/leaf maps for one recipe in a worker. */
 type PtReply = { error?: string; lods?: { wood: PtWireGeo; leaf: PtWireGeo }[]; maps?: PtWireMaps | null;
   factors?: number[]; ms?: PtBuildResult['ms'] };
@@ -195,13 +107,14 @@ function growInWorker(recipe: PtRecipe, first: boolean): Promise<PtReply> {
 }
 
 /** Grow a PT asset in the worker. `cache` (user 12-29 tree variants): reuse the reply stored in
- *  the browser (ptGrowCache, keyed by the recipe and the worker bundle's hashed URL). `mapsFrom`:
+ *  the browser (ptGrowCache, keyed by the recipe, the worker bundle's hashed URL and a number to raise when stored
+ *  replies must not be used again). The reply is stored later, so nobody may write into its maps. `mapsFrom`:
  *  a noMaps recipe takes that build's maps. `first`: ahead of the plants that wait in the grow
  *  queue (the forest: the site, seat and bake jobs all wait for it). */
 export async function buildPtAssets(recipe: PtRecipe,
   o: { cache?: boolean; first?: boolean; mapsFrom?: Promise<PtBuildResult> } = {}): Promise<PtBuildResult> {
   const { cachedGrow, storeGrow } = await import('./ptGrowCache');
-  const key = o.cache ? `${PT_WORKER_URL}|${JSON.stringify(recipe)}` : null;
+  const key = o.cache ? `${PT_WORKER_URL}#2|${JSON.stringify(recipe)}` : null;
   const hit = key ? await cachedGrow<PtReply>(key) : null;
   const m = hit ?? await growInWorker(recipe, o.first === true);
   const maps = m.maps ?? (o.mapsFrom ? (await o.mapsFrom).maps : null);

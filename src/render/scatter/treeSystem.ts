@@ -30,6 +30,7 @@
  * How to change safely: a third form (a mid-LOD skeleton mesh) is a third geometry
  *   on the variant plus a third `lod` value in cellStream - which is a 2-bit field
  *   today (variant*2 + lod), so widen it there first. */
+import { pageSearch } from '../../core/pageSearch';
 import { SCATTER_V1 } from '../../config/scatter';
 import { TREE3D_V1 } from '../../lod/tree3d';
 import { REAL_V1 } from '../../config/realism';
@@ -170,7 +171,7 @@ function treeBucketSource(
    * actually demonstrated. A named part now really draws nothing: a bucket's
    * drawRange drops to 0, which is the one cut that cannot be undone by another
    * consumer of the same geometry. */
-  const hide = new URLSearchParams(location.search).get('t3hide') ?? '';
+  const hide = new URLSearchParams(pageSearch()).get('t3hide') ?? '';
   const noMark = hide.includes('mark');
   const zero = (named: string): number => (hide.includes(named) ? 0 : 1);
   const midEnd = noMark

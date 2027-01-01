@@ -45,7 +45,10 @@ export function deepenGullies(
   cellM: number,
   seaLevelM: number,
   t: GullyDeepenTuning,
-  e: ErosionTuning = EROSION_V1
+  e: ErosionTuning = EROSION_V1,
+  /** This grid's first texel in the frame's own texel count: branches follow the ground, not the window. */
+  i0 = 0,
+  j0 = 0
 ): Float32Array {
   const mean = boxMean(boxMean(level0M, n, t.meanTexels), n, t.meanTexels);
   const out = level0M.slice();
@@ -75,7 +78,7 @@ export function deepenGullies(
       if (w <= 0.01) continue;
       const gx = (mean[k + 1]! - mean[k - 1]!) / (2 * cellM);
       const gz = (mean[k + n]! - mean[k - n]!) / (2 * cellM);
-      out[k] = out[k]! + w * erosionAt(i * cellM, j * cellM, level0M[k]! - seaLevelM, gx, gz, e.octaves, e, BRANCH_SEED, er).dh;
+      out[k] = out[k]! + w * erosionAt((i0 + i) * cellM, (j0 + j) * cellM, level0M[k]! - seaLevelM, gx, gz, e.octaves, e, BRANCH_SEED, er).dh;
     }
   }
   return out;

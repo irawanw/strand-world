@@ -9,6 +9,7 @@
  * materials are the cached depth twins, swapped and restored around the one pass; wind sway
  * is intentionally absent from this map (accepted playbook rule). No per-frame tree pass.
  * How to change safely: keep the PCF/bias in forestShadowTsl, not here. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import type { System } from '../../app/systems';
@@ -84,7 +85,7 @@ export function createStaticForestShadow(renderer: THREE.WebGLRenderer | WebGPUR
   const saved: Saved[] = [];
   let drawn = false;
   const bakeMat = new MeshBasicNodeMaterial({ side: THREE.DoubleSide });
-  const shadeDbg = new URLSearchParams(location.search).get('shadeDbg') ?? '';
+  const shadeDbg = new URLSearchParams(pageSearch()).get('shadeDbg') ?? '';
   bakeMat.colorNode = Fn(() => {
     if (shadeDbg === '1') return vec4(positionWorld.xz.mul(0.1).fract(), 0, 1);
     if (shadeDbg === '2') return forestShadowTsl.debug(positionWorld);
@@ -104,7 +105,7 @@ export function createStaticForestShadow(renderer: THREE.WebGLRenderer | WebGPUR
   renderer.render(kit.scene, kit.cam);
   renderer.setRenderTarget(prevT as never);
   renderer.autoClear = prevA;
-  if (new URLSearchParams(location.search).get('shadeRead') === '1') {
+  if (new URLSearchParams(pageSearch()).get('shadeRead') === '1') {
     void (renderer as unknown as { readRenderTargetPixelsAsync(t: unknown, x: number, y: number, w: number, h: number): Promise<Uint8Array> })
       .readRenderTargetPixelsAsync(kit.target, SHADE_PX / 2 - 256, SHADE_PX / 2 - 256, 512, 512)
       .then((px: Uint8Array) => {

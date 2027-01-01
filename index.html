@@ -6,8 +6,7 @@
   <title>STRAND</title>
   <link rel="icon" href="data:," />
   <script>
-    // The address the player typed, before any default is written (app/cleanUrl.ts puts
-    // it back once the world is ready).
+    // The address the player typed, before any default is written; the last script puts it back.
     window.__STRAND_TYPED_SEARCH = location.search;
   </script>
   <script>
@@ -83,5 +82,17 @@
     })();
   </script>
   <script type="module" src="/src/main.ts"></script>
+  <script>
+    // Every default is in the address by now. Hand them to the game (core/pageSearch.ts) and put the
+    // typed address back before anything is drawn: module scripts run after this one. A link that names
+    // no place and no camera opens at the `start` of config/globePlaces.ts; `?at=home` is the baked map.
+    (function () {
+      var typed = window.__STRAND_TYPED_SEARCH, t = new URLSearchParams(typed), q = new URLSearchParams(location.search);
+      if (!t.has('at') && !t.has('cam') && !t.has('pose')) q.set('at', '-7.9425,112.953');
+      var debug = t.has('debug');
+      if (!debug) window.__STRAND_QUERY = '?' + q;
+      history.replaceState(history.state, '', location.pathname + (debug ? '?' + q : typed) + location.hash);
+    })();
+  </script>
 </body>
 </html>

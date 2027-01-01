@@ -122,7 +122,6 @@ function seaPasses(iface: ReturnType<GUI['addFolder']>): void {
   // (`grid.waveOuterM`) is baked into the vertices and has no knob.
   iface.add(WATER_V1, 'passesRangeM', 0, 1500, 10).name('pass water range m');
   iface.add(WATER_V1.grid, 'cullRangeM', 100, 6000, 50).name('sea cull range m');
-  iface.add(WATER_V1.grid, 'edgeKeepM', 0, 8000, 100).name('sea at world edge m');
   iface.add(WATER_V1, 'glint', 0, 3, 0.05).name('glitter');
   // The seabed's light net: off at night and with the sea off, so the pass
   // itself is a switch here, not only the `caustics: 0` of a bench run.

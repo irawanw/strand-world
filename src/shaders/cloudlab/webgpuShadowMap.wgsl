@@ -7,7 +7,7 @@
 // cellsSamp (2) via advect/noise3, detailTex (11) + detailSamp (12),
 // uTrace (10: timing.x = cloud seconds), uShadowMap (13), shadowOut (14).
 // Outputs: rgba16float storage r = shade 0..1 (1 = full cloud shadow).
-// Invariants: EACH ping-pong slot covers the whole world XZ [origin +- halfExtentKm]
+// Invariants: EACH ping-pong slot covers world XZ [its own centre +- halfExtentKm]
 // at size^2 texels (uv from the slot-local row, never the stacked texture row);
 // only slot rows [rowStart, rowStart+rowCount) are written, at y + slot offset.
 // How to change safely: keep the density/erosion pipeline identical to
@@ -17,6 +17,7 @@ struct ShadowMap {
   worldOrigin: vec4f, // originX, originY, originZ (m), halfExtentKm
   sun: vec4f,         // unit sun direction xyz, extinction scale
   band: vec4f,        // rowStart (in the slot), rowCount, slot size (square), slot row offset
+  centre: vec4f,      // world XZ (m) of the slot's middle, 0, 0
 };
 
 @group(0) @binding(11) var detailTex: texture_3d<f32>;
@@ -36,7 +37,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (px.x >= n || px.y >= rowStart + rowCount || px.y >= n) { return; }
   let uv = (vec2f(f32(px.x), f32(px.y)) + 0.5) / f32(n);
   let halfM = uShadowMap.worldOrigin.w * 1000.0;
-  let worldXZ = uShadowMap.worldOrigin.xz + (uv - vec2f(0.5)) * (2.0 * halfM);
+  let worldXZ = uShadowMap.centre.xy + (uv - vec2f(0.5)) * (2.0 * halfM);
   // Cloud-local km on the world y = 0 plane: the ground lookup (cloudShadowTsl.ts)
   // slides each point down the sun onto this same plane, so shadows sit under
   // their clouds (a start below the plane shifted them ~2.8 km / sun.y downwind).

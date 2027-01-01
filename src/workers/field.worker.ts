@@ -27,6 +27,6 @@ startWorker({
       },
       dem
     );
-    reply(msg.id, { ...bake, ms: performance.now() - t0 }, [bake.data.buffer]);
+    reply(msg.id, { ...bake, ms: performance.now() - t0 }, [bake.data.buffer, bake.normals.buffer]);
   }
 });

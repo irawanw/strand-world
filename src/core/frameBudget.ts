@@ -36,19 +36,21 @@ export interface FrameBudgetController extends FrameBudget {
   /** Called once per frame from App.step, before any system update.
    * `floorMs` is the AGGREGATE past-deadline allowance for the whole frame -
    * per-stream floors multiply (5 streams x 1 expensive cell = 50 ms frames). */
-  beginFrame(budgetMs: number, floorMs?: number): void;
+  beginFrame(budgetMs: number, floorMs?: number, eye?: Spot, dt?: number): void;
 }
 
-export function createFrameBudget(): FrameBudgetController {
+/** With a `pace`, a frame told where the eye is gets the share its speed allows. */
+export function createFrameBudget(pace?: SpeedShare): FrameBudgetController {
   let deadline = Number.POSITIVE_INFINITY;
   /* Infinity before the first frame, like `deadline`: a stream that runs
    * before the loop starts keeps its old per-stream floor. */
   let floorMs = Number.POSITIVE_INFINITY;
   let floorUsed = 0;
   return {
-    beginFrame: (budgetMs: number, floorMs2: number = Number.POSITIVE_INFINITY): void => {
-      deadline = performance.now() + budgetMs;
-      floorMs = floorMs2;
+    beginFrame: (budgetMs: number, floorMs2 = Number.POSITIVE_INFINITY, eye?: Spot, dt = 0): void => {
+      const share = pace && eye ? pace.next(eye, dt) : 1;
+      deadline = performance.now() + budgetMs * share;
+      floorMs = floorMs2 * share;
       floorUsed = 0;
     },
     deadline: (): number => deadline,
@@ -58,4 +60,20 @@ export function createFrameBudget(): FrameBudgetController {
       floorUsed += ms;
     }
   };
+}
+
+interface Spot { readonly x: number; readonly y: number; readonly z: number }
+
+/** The share (least..1) of the budget a camera gets at its present speed; call once a step. */
+export class SpeedShare {
+  private readonly last = { x: Number.NaN, y: 0, z: 0 };
+
+  constructor(private readonly fullToMps: number, private readonly least: number) {}
+
+  next(p: Spot, dt: number): number {
+    const l = this.last, moved = Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z);
+    l.x = p.x; l.y = p.y; l.z = p.z;
+    if (!(moved > this.fullToMps * dt)) return 1; // also the first step, which has no speed yet
+    return Math.max(this.least, (this.fullToMps * dt) / moved);
+  }
 }

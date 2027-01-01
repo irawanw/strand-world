@@ -126,3 +126,27 @@ export const SOIL_LOOK_V1 = {
   /** cracked dry earth: the block scan's gaps, metres of one repeat */
   crackM: 3.4
 } as const;
+
+/** Open volcanic sand where a satellite saw it (gsAsh): metres of one repeat of its grain; its colours are the place's (config/habitat/regions.ts). */
+export const ASH_LOOK_V1 = {
+  grainScan: 'sand',
+  tileM: 1.4
+} as const;
+
+/** Terraced vegetable fields (shaders/ground/groundFarm.wgsl = world/farmPlots.ts): plots of beds and furrows with a
+ * turf bank between them. Colours are linear; crops in the order of CROP (world/farmPlots.ts). */
+export const FARM_V1 = {
+  plotM: [44, 27],
+  turnRad: 0.42,
+  /** how far and over what distance the plot grid bends with the land */
+  warpM: 24,
+  warpCellM: 95,
+  /** one bed and its furrow; the turf bank round a plot, metres */
+  bedM: 1.2,
+  edgeM: 2,
+  /** fields end where the ground gets steeper than this, degrees */
+  steepDeg: [35, 43],
+  soil: [0.056, 0.046, 0.032],
+  bank: [0.06, 0.082, 0.026],
+  crops: [[0.066, 0.108, 0.062], [0.036, 0.066, 0.02], [0.042, 0.083, 0.05], [0.056, 0.046, 0.032]]
+} as const;

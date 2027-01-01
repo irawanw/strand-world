@@ -46,7 +46,7 @@ export class MaterialFields {
 
   constructor(
     seed: number,
-    private readonly height: Pick<HeightField, 'heightAt' | 'macroAt' | 'drainageAt'>,
+    private readonly height: Pick<HeightField, 'heightAt' | 'macroAt' | 'drainageAt' | 'treesAt' | 'bandM'>,
     private readonly cfg: SplatConfig = SPLAT_V1,
     /** Optional override: `workers/fieldJob.ts` builds the relief on the REAL height
      * field rather than the texel cache it passes for the other samples, because the
@@ -93,7 +93,7 @@ export class MaterialFields {
         });
     // Higher ground is drier: the ridge throws the weather on its windward face
     // and every km above sea level is one step further from the moisture source.
-    const dry = (f.moistureDryPerKm * Math.max(0, heightM ?? this.height.heightAt(x, z))) / 1000;
+    const dry = (f.moistureDryPerKm * Math.max(0, this.band(heightM ?? this.height.heightAt(x, z)))) / 1000;
     // The landform half, saturated at +/-reliefSatM metres so a 3 m dip in flat ground
     // counts as much as a 3 m dip under a 200 m wall.
     const relief = reliefM ?? this.reliefM(x, z);
@@ -129,12 +129,15 @@ export class MaterialFields {
     return this.reliefSurface.relief(x, z);
   }
 
+  private band(h: number): number { return this.height.bandM?.(h) ?? h; }
+
   /** Canopy density above (x, z) BEFORE the slope cut, 0 (bare ground) .. 1
    * (closed canopy). This is the half that depends on position only, so it is
    * what `workers/fieldJob.ts` bakes into the field texture the terrain shader
    * samples; a caller that already has a slope wants `forestAt` instead. */
   canopyAt(x: number, z: number, heightM?: number): number {
-    const f = this.cfg.fields;
+    const f = this.cfg.fields, seen = this.height.treesAt?.(x, z) ?? -1;
+    if (seen >= 0) return seen; // a satellite looked: no need to guess
     const stand =
       0.5 +
       0.5 *
@@ -145,7 +148,7 @@ export class MaterialFields {
       octaves: 2
     });
     const raw = stand + f.forestPatchWeight * patchy;
-    const h = heightM ?? this.height.heightAt(x, z);
+    const h = this.band(heightM ?? this.height.heightAt(x, z));
     // Height habitability: nothing on the beach, nothing above the treeline -
     // the treeline ramp is the one the splat's grass row also stops at, so the
     // treeline and the grassline are one decision and not two.

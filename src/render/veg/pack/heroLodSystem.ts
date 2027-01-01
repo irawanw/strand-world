@@ -10,6 +10,7 @@
  * never throws at boot.
  * How to change safely: keep this the ONLY place that arms the hero LOD.
  */
+import { pageSearch } from '../../../core/pageSearch';
 import type { System } from '../../../app/systems';
 import { heroWhenReady } from '../../shared/heroRegistry';
 import { armHeroImpostorLod } from './heroImpostorLod';
@@ -17,7 +18,7 @@ import { armHeroImpostorLod } from './heroImpostorLod';
 export function createHeroLodSystem(): System {
   const base = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/packs`;
   void (async () => {
-    if (new URLSearchParams(location.search).get('heroImp') === '0') return;
+    if (new URLSearchParams(pageSearch()).get('heroImp') === '0') return;
     try {
       armHeroImpostorLod(await heroWhenReady(), base);
     } catch (e) {

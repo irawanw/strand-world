@@ -18,12 +18,16 @@ export interface FieldTree {
    *  same map). leaf = wanted / measured mean leaf colour, after the shared MESH_LEAF_V1.tint. */
   readonly leaf?: readonly [number, number, number];
   readonly bark?: readonly [number, number, number];
+  /** leaf length, m, where the kit's own is too big for this tree (absent = the kit's); smaller = an airier crown */
+  readonly leafM?: number;
   /** far picture's leaf brightness, measured near / far at 60 m (sun, t 8.4). Needles leave dark gaps the
    *  12 cm picture cells fill in, so a conifer's picture is too bright by that much; absent = 1. */
   readonly farGain?: number;
+  /** grown by the stand tree's own recipe and forms (config/ptOak.ts, ptOakVariants.ts) */
+  readonly ownForms?: boolean;
 }
 export const FIELD_TREES: readonly FieldTree[] = [
-  { species: 'englishOak', heightM: 12, forms: 4 },
+  { species: 'englishOak', heightM: 12, forms: 4, ownForms: true },
   { species: 'birchSilver', heightM: 12, forms: 2, leaf: [0.66, 0.67, 0.82] },
   { species: 'alder', heightM: 11, forms: 1, leaf: [1.68, 1.31, 1.5] },
   { species: 'willowGrey', heightM: 7, forms: 1, leaf: [0.52, 0.65, 0.32] },
@@ -31,9 +35,13 @@ export const FIELD_TREES: readonly FieldTree[] = [
   { species: 'pineScots', heightM: 15, forms: 1, farGain: 0.8, leaf: [0.6, 0.68, 0.89], bark: [0.62, 0.86, 1.15] },
   { species: 'spruceSitka', heightM: 17, forms: 1, farGain: 0.53, leaf: [1.41, 1.04, 0.54] }
 ];
-/** [oak, birch, alder, willow, ash, pine, spruce] */
-export type TreeWeights = readonly [number, number, number, number, number, number, number];
-export interface WoodType { readonly name: string; readonly mix: TreeWeights }
+/** One weight per row of the habitat's tree list; here [oak, birch, alder, willow, ash, pine, spruce]. */
+export type TreeWeights = readonly number[];
+export interface WoodType {
+  readonly name: string; readonly mix: TreeWeights;
+  /** small trees stand closer than tall ones: factor on the cover the rule or the satellite gives; absent = 1 */
+  readonly dense?: number;
+}
 export const WOOD_TYPES: readonly WoodType[] = [
   { name: 'open land (a lone tree)', mix: [1, 6, 1.5, 1.5, 0.7, 0.8, 0] },
   { name: 'upland birchwood', mix: [0.6, 8, 0.5, 0.4, 0.3, 0.3, 0] },
@@ -47,7 +55,9 @@ export const WOOD_TYPES: readonly WoodType[] = [
 
 /** Woods where no survey exists: height decides how much of the land is wood and which types compete. */
 export interface WoodRule {
-  /** site height above the sea, m, of each column below */
+  /** true: heightM is the real height above the sea; absent: above the local lowland */
+  readonly realHeight?: boolean;
+  /** site height, m, of each column below */
   readonly heightM: readonly number[];
   /** share of the land under wood */
   readonly share: readonly number[];
@@ -59,6 +69,8 @@ export interface WoodRule {
   readonly noiseMean: number; readonly noiseSd: number; readonly edge: number;
   /** canopy cover inside a wood */
   readonly canopy: number;
+  /** trees hold on slopes up to this, degrees; absent = world/scatter/oakSites.ts STEEP_DEG */
+  readonly steepDeg?: number;
 }
 export const WOOD_RULE: WoodRule = {
   heightM: [25, 75, 150, 250, 400, 600],

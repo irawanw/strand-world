@@ -27,6 +27,8 @@ export interface CloudLabTuning {
   seed: number;
   /** Extinction multiplier on the family's 1/km constant. */
   density: number;
+  /** How much of its sun a cloud takes from the ground: 1 = thick cloud, near 0 = a veil of ice. */
+  shade: number;
   /** Boundary erosion strength (Cloud Lab default 1.38). */
   erosion: number;
   /** Advection time multiplier; 0 freezes the cloud motion. */
@@ -74,6 +76,7 @@ export const CLOUD_LAB_V1: CloudLabTuning = {
   family: 'stratocumulus',
   seed: 18,
   density: 1.0,
+  shade: 1,
   erosion: 1.38,
   wind: 1.0,
   shear: 0.36,

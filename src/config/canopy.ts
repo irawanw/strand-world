@@ -48,6 +48,9 @@ export interface CanopyTuning {
   readonly fill: number;
   /** Crown-on-crown crease shade strength on the lower crown edge from the far-shade map. */
   readonly creaseK: number;
+  /** Share of a leaf's shine the crown keeps. The dome normal turns all leaves one way; seen towards the sun they
+   *  would mirror it together and paint the crown white, where real ones point everywhere. Mesh and impostor alike. */
+  readonly glint: number;
 }
 
 /** ?crownAO=low,inner,r0 (debug A/B of the mesh crown shade); defaults otherwise. */
@@ -69,7 +72,8 @@ export const CANOPY_V1: CanopyTuning = {
   satGain: 1.20,
   gain: 1.25,
   fill: 0.45,
-  creaseK: 0.8
+  creaseK: 0.8,
+  glint: 0.15
 };
 
 /** `?canopy=0` = A/B off (all canopy terms identity). Read once per page. */

@@ -13,17 +13,19 @@
  * wind drift is U.uWindDir * U.uWindSpeed * U.uTime and the uv math mirrors clouds.glsl.
  * How to change safely: change clouds.glsl and this file together; vertex callers use
  * the same formula at pinned mip 0, fragment callers use the auto mip path. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import {
-  Fn, If, asin, atan, cameraPosition, clamp, dot, exp, float, fwidth, length, log2, max, min, mix,
+  Fn, If, abs, asin, atan, cameraPosition, clamp, dot, exp, float, fract, fwidth, length, log2, max, min, mix,
   normalize, pow, select, smoothstep, step, texture, vec2, vec3
 } from 'three/tsl';
 import { sceneUniform } from '../shared/sceneUniform';
 import type { Node } from 'three/webgpu';
 import { U } from '../shared/uniforms';
+import { hillShadeTsl } from './landLookTsl';
 
 const CLOUD_SHADE_ON = typeof location === 'undefined'
-  || new URLSearchParams(location.search).get('cloudShade') !== '0';
+  || new URLSearchParams(pageSearch()).get('cloudShade') !== '0';
 const CLOUD_TEXELS = 256;
 const CLOUD_MIN_DIR_Y = 0.02;
 const CLOUD_PHASE_REF = 0.1113;
@@ -50,13 +52,16 @@ const cloudLabTex = texture(labBlank);
 const shadowBlank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
 shadowBlank.needsUpdate = true;
 const shadowTex = texture(shadowBlank);
+/** Half a texel of one 512-row slot: keeps filtering inside the slot. */
+const SHADE_HALF_TEXEL = 0.5 / 512;
 const uShadowMapSlots = sceneUniform(new THREE.Vector2(0, 0.5)); // active/inactive V offsets
 const uShadowMapBlend = sceneUniform(1);
-const uShadowMapOrigin = sceneUniform(new THREE.Vector4(0, 0, 60, 0)); // originX, originZ, halfExtentKm, on
+const uShadowMapCentre = sceneUniform(new THREE.Vector4(0, 0, 0, 0)); // active slot x, z, inactive slot x, z (m)
+const uShadowMapExtent = sceneUniform(new THREE.Vector2(60, 0)); // halfExtentKm, on
 /* The A5 map (traced from the visible Cloud Lab deck) is the default; ?cloudShadowOld=1
  * selects the legacy 2D sheet, whose shade does not follow the visible clouds. */
 const CLOUD_SHADOW_OLD = typeof location !== 'undefined'
-  && new URLSearchParams(location.search).get('cloudShadowOld') === '1';
+  && new URLSearchParams(pageSearch()).get('cloudShadowOld') === '1';
 /** Whether the A5 sun-transmittance map is read (else no need to bake it). */
 export function cloudShadowMapUsed(): boolean { return !CLOUD_SHADOW_OLD; }
 const CLOUD_LAB_TWO_PI_INV = 0.15915494309189535;
@@ -87,16 +92,17 @@ export function bindCloudLabTexTsl(tex: THREE.Texture): void {
 
 /** A5: bind the stacked ping-pong Cloud Lab shadow map and world footprint. */
 export function bindCloudShadowMapTsl(
-  tex: THREE.Texture, originX: number, originZ: number, halfExtentKm: number
+  tex: THREE.Texture, halfExtentKm: number
 ): void {
   (shadowTex as unknown as { value: THREE.Texture }).value = tex;
-  uShadowMapOrigin.value.set(originX, originZ, halfExtentKm, 1);
+  uShadowMapExtent.value.set(halfExtentKm, 1);
 }
 
-/** A5: sync the shadow map cross-fade (0..1) and slot V offsets once per frame. */
-export function syncCloudShadowMapTsl(blend: number, slotA: number, slotB: number): void {
+/** A5: sync the shadow map cross-fade (0..1), slot V offsets and slot middles once per frame. */
+export function syncCloudShadowMapTsl(blend: number, slots: readonly number[], centres?: readonly THREE.Vector2[]): void {
   uShadowMapBlend.value = blend;
-  uShadowMapSlots.value.set(slotA, slotB);
+  uShadowMapSlots.value.set(slots[0]!, slots[1]!);
+  if (centres) uShadowMapCentre.value.set(centres[0]!.x, centres[0]!.y, centres[1]!.x, centres[1]!.y);
 }
 
 /** Copy the shared Cloud Lab enable flag into the sky composite node. */
@@ -206,7 +212,15 @@ const shadowAutoFn = Fn((args: ShadowArgs) => buildShadow(args[0], null, args[1]
 const shadowVertexFn = Fn((args: ShadowArgs) => buildShadow(args[0], float(0), args[1], args[2], args[3],
   args[4], args[5], args[6], args[7], args[8]));
 
-/** The shade 0..1 the visible Cloud Lab deck casts at world XZ.
+/** A ground point in one slot of the stacked map. Past the slot's border the map goes on mirrored:
+ * no stretched border texels, no seam. */
+function shadeUv(p: Node<'vec2'>, centre: Node<'vec2'>, slotV: Node<'float'>): Node<'vec2'> {
+  const uv = p.sub(centre).div(uShadowMapExtent.x.mul(2000)).add(0.5);
+  const m = float(1).sub(abs(fract(uv.mul(0.5)).mul(2).sub(1)));
+  return vec2(m.x, clamp(m.y, SHADE_HALF_TEXEL, 1 - SHADE_HALF_TEXEL).mul(0.5).add(slotV));
+}
+
+/** The shade 0..1 the visible Cloud Lab deck and the hills cast at world XZ.
  * A5 sources this from the 512^2 sun-transmittance map baked from the Cloud Lab
  * field; ?cloudShadowOld=1 reads the legacy 2D sheet. y (world m) slides the point
  * down the sun onto the map's y = 0 trace plane; null treats the point as on it. */
@@ -216,20 +230,19 @@ export function cloudShadowAtTsl(xz: Node<'vec2'>, vertexStage = false, y: Node<
     const fn = vertexStage ? shadowVertexFn : shadowAutoFn;
     return fn(xz, ...shadowArgs) as unknown as Node<'float'>;
   }
-  const halfM = uShadowMapOrigin.z.mul(1000).mul(2);
   // The map is traced from the world y = 0 plane up the sun (webgpuShadowMap.wgsl):
   // slide this point down the sun ray onto that plane so the shade lands under its cloud.
   const sy = max(uSunDir.y, 0.08);
   const onPlane = y === null ? xz : xz.sub(vec2(uSunDir.x, uSunDir.z).mul(y.div(sy)));
-  const uv = onPlane.sub(vec2(uShadowMapOrigin.x, uShadowMapOrigin.y)).div(halfM).add(0.5).toVar();
   const pin = vertexStage ? float(0) : null;
-  const uva = vec2(uv.x, uv.y.mul(0.5).add(uShadowMapSlots.x));
-  const uvb = vec2(uv.x, uv.y.mul(0.5).add(uShadowMapSlots.y));
+  const uva = shadeUv(onPlane, uShadowMapCentre.xy, uShadowMapSlots.x);
+  const uvb = shadeUv(onPlane, uShadowMapCentre.zw, uShadowMapSlots.y);
   const sa = (pin === null ? shadowTex.sample(uva) : shadowTex.sample(uva).level(pin)) as unknown as Node<'vec4'>;
   const sb = (pin === null ? shadowTex.sample(uvb) : shadowTex.sample(uvb).level(pin)) as unknown as Node<'vec4'>;
   // blend 0 = the previous (inactive) slot, 1 = the fresh active slot.
   const shade = mix(sb.r, sa.r, uShadowMapBlend);
-  return clamp(shade.mul(uShadow).mul(step(0.5, uShadowMapOrigin.w)), 0, 1) as unknown as Node<'float'>;
+  const cloud = clamp(shade.mul(uShadow).mul(step(0.5, uShadowMapExtent.y)), 0, 1);
+  return float(1).sub(float(1).sub(cloud).mul(float(1).sub(hillShadeTsl(xz, vertexStage)))) as unknown as Node<'float'>;
 }
 
 

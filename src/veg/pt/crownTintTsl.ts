@@ -8,13 +8,14 @@
  *   (cos yaw, 0, sin yaw)), the impostor from iYaw.
  * How to change safely: edit CROWN_TINT_V1; keep both call sites (ptMaterials leaf colour,
  *   impostorBlendTsl albedo) on this one function, then pair mesh|impostor at one cam. */
+import { pageSearch } from '../../core/pageSearch';
 import * as T from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { CROWN_TINT_V1 as C } from '../../config/canopy';
 
 /** ?tintK=<f> (debug): scale the variety for A/B checks; 1 = CROWN_TINT_V1. */
 const K = ((): number => {
-  const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('tintK') : null;
+  const q = typeof location !== 'undefined' ? new URLSearchParams(pageSearch()).get('tintK') : null;
   const k = q === null ? NaN : Number(q);
   return Number.isFinite(k) && k >= 0 ? k : 1;
 })();

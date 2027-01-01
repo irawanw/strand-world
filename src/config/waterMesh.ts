@@ -5,7 +5,7 @@
  * pitch, because the geometry and the wave resolution are derived from the same
  * value; the half-density grid is `angular / 2`. URL `?angular=` overrides it
  * for a bench A/B (core/config.ts).
- * Units: metres. How to change safely: `cullRangeM`/`edgeKeepM` are the two
+ * Units: metres. How to change safely: `cullRangeM` is the
  * tests in `render/water/seaPassRunner.ts` + waterSurface - the mesh may only
  * vanish when BOTH say no water is near; `waveOuterM` publishes `uTailStep` to
  * the band-limit, so the far sea is never shaded with waves finer than the
@@ -28,17 +28,8 @@ export interface SeaGridTuning {
   /** Hide the sea MESH when no water cell lies within this radius. The grid is a
    * camera-centred plane with a 60 km skirt, so inland it still drew 182 k triangles
    * and the heaviest fragment shader in the project, depth-rejected under the ground.
-   * The test is `worldDepth.hasWaterNear`, exact to one 32 m cell - and it is only half
-   * the answer, see `edgeKeepM`. */
+   * The test is `worldDepth.hasWaterNear`, exact to one 32 m cell. */
   cullRangeM: number;
-  /** Keep the sea MESH while the camera is within this of the WORLD BORDER. Past
-   * the border there is no terrain either, so the plane at `seaLevelM` is the horizon
-   * itself - culling it by coast distance alone would open a hole in the
-   * `terrain_edge` pose (1 900 m inside the border, water 1.5-3 km away). The number
-   * is the fog range: past it the border and the water beyond it are the sky colour
-   * anyway, so the rule costs nothing where it does not matter. Not a ring distance:
-   * it follows the fog, not the detail ring. */
-  edgeKeepM: number;
   /** Radius (m) where the fine ring ladder stops and a coarse geometric tail carries
    * the grid to `OUTER`. The ladder's ratio q = 1 + 2*PI/angular is what keeps cells
    * square, so the rings out to 3 km cost ~40% of the grid's triangles for waves that

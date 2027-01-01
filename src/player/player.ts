@@ -17,11 +17,12 @@
  * the harness reads `info().macro`. No shader reads it yet (R3/R9 will, behind their defines).
  * How to change safely: all sim rules live in rig.ts — keep this file thin;
  * scripted timeline steps are FIXED_DT multiples, never wall-clock. */
+import { pageSearch } from '../core/pageSearch';
 import * as THREE from 'three';
 import { HeightGround } from './ground';
 import { PlayerRig, type RigInput } from './rig';
 /** LAB V2 (render/scatter/sotmOakSystem.ts): `?oaklab=1` parks the walker under an orbit camera. */
-const OAK_LAB = typeof location !== 'undefined' && new URLSearchParams(location.search).get('oaklab') === '1';
+const OAK_LAB = typeof location !== 'undefined' && new URLSearchParams(pageSearch()).get('oaklab') === '1';
 import { PLAYER_V1 } from '../config/player';
 import type { System } from '../app/systems';
 import type { Params } from '../app/params';
@@ -86,7 +87,7 @@ export class PlayerSystem implements System {
     // that is fly mode, not a standing player. The guard is `> crouchEyeM` and not
     // `<= eyeM`: a hand-authored cam string's y is the surveyed ground + 1.75, so a standing
     // eye can sit a few centimetres above PLAYER_V1.eyeM (measured at c1: 19.25 - 17.5).
-    if (!scripted && this.rig.mode === 'walk' && crouchQueryFrom(window.location.search)) {
+    if (!scripted && this.rig.mode === 'walk' && crouchQueryFrom(pageSearch())) {
       this.rig.stance = 'crouch';
       const gh = this.ground.heightAt(camera.position.x, camera.position.z);
       if (camera.position.y - gh > PLAYER_V1.crouchEyeM)
@@ -172,6 +173,8 @@ export class PlayerSystem implements System {
     this.params.player.slopeDeg = this.rig.slopeDeg;
     this.params.player.speedMps = this.rig.speedMps;
     this.params.player.flying = this.rig.mode === 'fly';
+    this.params.player.strides = this.rig.strides;
+    this.params.player.grounded = this.rig.grounded;
     // PT.13 CP1: the fly probe's truth (walk_fps FLY=1 verifies the mode, never toggles blind).
     (window as unknown as { __PLAYER_FLY?: boolean }).__PLAYER_FLY = this.rig.mode === 'fly';
   }

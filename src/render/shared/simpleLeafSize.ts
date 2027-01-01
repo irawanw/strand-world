@@ -4,13 +4,14 @@
  *   so crown leaf area - its see-through density - is unchanged and the level gets cheaper.
  * Inputs: FOREST_WALK_LAB.quality.simpleLeafGrow; `?simpleLeaf=<g>` is the same-build A/B arm.
  * Output: the stride multiplier for a level (1 for L0/L1). */
+import { pageSearch } from '../../core/pageSearch';
 import { FOREST_WALK_LAB } from '../../config/forestWalkLab';
 
 /** First level that counts as simple (L2). */
 const FIRST_SIMPLE = 2;
 
 export function simpleLeafGrow(): number {
-  const arm = typeof location === 'undefined' ? NaN : Number(new URLSearchParams(location.search).get('simpleLeaf'));
+  const arm = typeof location === 'undefined' ? NaN : Number(new URLSearchParams(pageSearch()).get('simpleLeaf'));
   return arm > 0 ? arm : FOREST_WALK_LAB.quality.simpleLeafGrow;
 }
 

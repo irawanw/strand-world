@@ -4,7 +4,7 @@
  * fields plus a small near-mesh pool - "keep our grass but less dense, fill
  * ground habitat using tree gen". Grass is never widened here; this system
  * only ADDS plants on top of the existing grass.
- * Inputs: Deps (scene, camera, renderer, config, dem), GROUND_SPECIES config.
+ * Inputs: Deps (scene, camera, renderer, config, dem), the habitat's `plants` (config/habitat/regions.ts).
  * Outputs: per species one impostor field mesh (mountFieldImpostor with a baked
  * pack + streamed records), near instanced meshes and per-tile site records.
  * Invariants:
@@ -39,17 +39,22 @@
  * How to change safely: species rows live in config/habitat/compositions/
  * groundCover.ts; this file owns streaming + draw only.
  */
+import { pageSearch } from '../../core/pageSearch';
+import { openSiteWorker, RoughTiles, type SiteReply } from '../../workers/siteWorker';
 import * as THREE from 'three';
+import { forgetDraws } from '../shared/forgetDraws';
 import type { System } from '../../app/systems';
 import type { SystemDeps } from '../../app/systemDeps';
-import { GROUND_SPECIES, GROUND_TILE_M, groundKeepAt, type GroundSpeciesSpec } from '../../config/habitat/compositions/groundCover';
+import { habitatOf, type Habitat } from '../../config/habitat/regions';
+import { GROUND_TILE_M, groundKeepAt, type GroundSpeciesSpec } from '../../config/habitat/compositions/groundCover';
 import { PT_SPECIES_PRESETS } from '../../catalog/trees';
 import { isCard } from 'threejs-tree-gen';
 import { groundRecipe } from '../../veg/pt/ptRecipe';
 import { buildPtAssets } from '../../veg/pt/ptBuild';
 import type { PtMaterials } from '../../veg/pt/ptMaterials';
 import type { PtBuildResult } from '../../veg/pt/ptBuild';
-import { bakeFar, driveGroundPlants, nearMaterialsOf, setFarLook, treeScaleOf } from './groundTrees';
+import type { PlantMesh } from '../../veg/pt/plantMesh';
+import { bakeFar, driveGroundPlants, fadesTiers, nearMaterialsOf, setFarLook, treeScaleOf } from './groundTrees';
 import { mountFieldImpostor, fieldPlacementsInto, packCenter, type FieldMountOpts } from '../scatter/fieldForestSetup';
 import { refillImpostorInstances } from '../veg/pack/impostorInstances';
 import { createBlobShadowMesh, hideEmptyTiers, makeNearTiers, slamNearTiers, oneTierOf, tierCapsOf, type NearTierDeps } from './groundNearTiers';
@@ -69,7 +74,7 @@ import { tintPetals } from './petalTint';
 /** Per-species state: streamed tiles, the mounted field, the near pool. */
 interface SpState {
   readonly spec: GroundSpeciesSpec;
-  /** index into GROUND_SPECIES (the worker's species id; NOT the filtered index) */
+  /** index into the habitat's `plants` (the worker's species id; NOT the filtered index) */
   readonly idx: number;
   readonly tiles: Map<string, Float32Array>;
   readonly pending: Set<string>;
@@ -78,7 +83,7 @@ interface SpState {
   /** the baked pack's disposer: lives as long as the system (remounts must not free it) */
   packOwned: Array<{ dispose(): void }>;
   /** PT.13 CP3: near LOD tiers [L0, L1, L2], wood+leaf per tier, one shared nearMat pair */
-  nearTiers: Array<{ wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh }>;
+  nearTiers: Array<{ wood: PlantMesh; leaf: PlantMesh }>;
   /** per-tier wood+leaf triangle counts of the built LODs (budgetping: near tris) */
   tierTris: [number, number, number];
   /** PT.13 CP3b: cheap-geometry species run a single near tier (see oneTierOf) */
@@ -102,20 +107,32 @@ interface SpState {
   blobPlaced: number;
 }
 
-export function gpOn(): boolean {
-  return new URLSearchParams(location.search).get('gp') !== '0';
-}
+export const gpOn = (): boolean => new URLSearchParams(pageSearch()).get('gp') !== '0';
 
 export function createGroundSystem(deps: SystemDeps): System {
-  return new GroundSystem(deps);
+  let now = new GroundSystem(deps);
+  return {
+    name: 'groundFill', perFrame: true, update: () => now.update(), dispose: () => now.dispose(),
+    async renew() {
+      await now.planted;
+      while (now.mounting) await new Promise((r) => setTimeout(r, 50));
+      now.dispose();
+      now = new GroundSystem(deps);
+      await now.planted;
+    }
+  };
 }
 
 /** Frames every near tier stays drawn after boot, so main and shadow passes have built its shader. */
 const EMPTY_TIER_AFTER = 240;
+/** Every far species is mounted once its picture is baked, with one plant far underground until its sites come:
+ *  its shader (~0.8 s) is then built behind the loading screen, not when the player first walks up to one. */
+const STAND_IN = new Float32Array([0, -5000, 0, 0, 1, 0]);
 
-class GroundSystem implements System {
-  readonly name = 'groundFill';
-  readonly perFrame = true; // streaming/upkeep, dt-free
+class GroundSystem {
+  /** Every species has its models and pictures. */
+  readonly planted: Promise<void>;
+  private bootDone: () => void = () => undefined;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
@@ -123,19 +140,19 @@ class GroundSystem implements System {
   private readonly height: ReturnType<typeof createHeightField>;
   private readonly trailShape: ReturnType<typeof trailShapeOf>;
   private readonly states: SpState[];
+  private readonly habitat: Habitat;
   /** PT.13: deps handed to groundNearTiers (built once the states exist) */
   private readonly nearDeps: NearTierDeps;
   /** PT.14 CP3: root/impostor shade + blob shadows on this boot */
   private readonly groundShadeOn: boolean;
   private worker: Worker | null = null;
+  private readonly rough = new Map<SpState, RoughTiles>();
   private nextId = 1;
   private readonly reqOf = new Map<number, { st: SpState; key: string }>();
   private started = false;
+  private gone = false;
   private booted = false;
   private drawnFrames = 0;
-  private demBytes: ArrayBuffer | null = null;
-  /** the DEM crosses to the worker ONCE (it caches by seed); later tiles pass null */
-  private demSent = false;
   /** PT.13 CP1: fly-hitch counters for bench/remote/walk_fps.mjs (`window.__GP`):
    * refill count + total ms (refillImpostorInstances only, planner review fix 3),
    * near-slam count + total ms, and the current near-pool triangle total.
@@ -148,6 +165,8 @@ class GroundSystem implements System {
   /** PT.13 CP2: at most ONE species remounts per frame (a tile crossing queues all 12) */
   private readonly remountQueue: SpState[] = [];
   private remountBusy = false;
+  /** A first mount is on its way: its mesh is not in the books yet. */
+  get mounting(): boolean { return this.remountBusy; }
   /** refill scratch: stride-6 placements of the species being remounted */
   private placeBuf = new Float32Array(0);
   /** PT.13 CP3.0: warm-compile queue. One compileAsync in flight at a time; the next
@@ -164,21 +183,22 @@ class GroundSystem implements System {
   private occDirty = false;
 
   constructor(deps: SystemDeps) {
+    this.planted = new Promise((ok) => { this.bootDone = ok; });
     this.deps = deps;
     this.scene = deps.scene;
     this.camera = deps.camera;
     this.renderer = deps.renderer as THREE.WebGLRenderer;
     this.warm = new WarmCompileQueue(deps.renderer, deps.camera, deps.scene);
     const dem = deps.dem ?? null;
-    this.demBytes = dem?.bytes ?? null;
     this.height = createHeightField(deps.config.seed, dem?.map ?? null);
     const t = MEADOW_SLOPE_V1.trail;
     const polys = [{ path: t.path, ...(t.fadeInM !== undefined ? { fadeInM: t.fadeInM } : {}) },
       ...(t.chain ?? []).map((c) => ({ path: c.path, ...(c.fadeOutM !== undefined ? { fadeOutM: c.fadeOutM } : {}) }))];
     this.trailShape = trailShapeOf(polys, { ...t, bay: trailBayFromStyle(MEADOW_TRAIL_STYLE) }, deps.config.seed);
-    const q = new URLSearchParams(location.search);
+    const q = new URLSearchParams(pageSearch());
     const on = (s: GroundSpeciesSpec): boolean => s.optIn ? q.get(s.arm) === '1' : q.get(s.arm) !== '0';
-    this.states = GROUND_SPECIES.map((spec, idx) => ({ spec, idx }))
+    this.habitat = habitatOf(dem?.map);
+    this.states = this.habitat.plants.map((spec, idx) => ({ spec, idx }))
       .filter(({ spec }) => on(spec)).map(({ spec, idx }) => ({
       spec, idx, tiles: new Map(), pending: new Set(), mounted: null, owned: [], packOwned: [],
       nearTiers: [], tierTris: [0, 0, 0], oneTier: false, nearTris: 0, nearMat: null, lastTile: '', lastSlam: new THREE.Vector3(1e9, 0, 0),
@@ -203,9 +223,10 @@ class GroundSystem implements System {
       const be = (this.renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend;
       if (be?.isWebGPUBackend !== true) {
         console.warn('[gp] ground fill needs the WebGPU renderer - inert on the WebGL fallback');
+        this.bootDone();
         return;
       }
-      void this.boot().catch((e) => console.error('[gp] boot failed', e));
+      void this.boot().catch((e) => { if (!this.gone) console.error('[gp] boot failed', e); }).finally(() => this.bootDone());
       return;
     }
     // PT.13 CP3.0: one staggered warm compile at a time (even before booted -
@@ -228,10 +249,9 @@ class GroundSystem implements System {
 
   /** Worker builds + bakes, once. Runs from the first update (after the oak bake). */
   private async boot(): Promise<void> {
-    const worker = new Worker(new URL('../../workers/pt.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (e: MessageEvent) => this.onReply(e.data as {
-      kind?: string; id?: number; records?: ArrayBuffer; error?: string });
-    this.worker = worker;
+    this.worker = openSiteWorker(this.deps.dem, (r) => this.onReply(r));
+    for (const st of this.states)
+      this.rough.set(st, new RoughTiles(this.deps.dem, GROUND_TILE_M, () => { st.lastTile = ''; }));
     const t0 = performance.now();
     // PT.13 CP1: the hitch counters (walk_fps prints them); the system handle stays as __GPSYS.
     (window as unknown as { __GP?: unknown }).__GP = this.gp;
@@ -248,9 +268,10 @@ class GroundSystem implements System {
     // stay cards either way; woody presets are not cards -> 'balanced'.
     const recipes = this.states.map((st) => {
       const preset = PT_SPECIES_PRESETS[st.spec.species as keyof typeof PT_SPECIES_PRESETS] ?? st.spec.species;
-      const r = groundRecipe(this.deps.config.seed, preset, st.spec.heightM, isCard(preset), st.spec.tree);
+      const r = { ...groundRecipe(this.deps.config.seed, preset, st.spec.heightM, isCard(preset), st.spec.tree),
+        ...(st.spec.plume && { plume: st.spec.plume }), ...(st.spec.lightL2 && { lightL2: true, l2LeafFromL1: false }) };
       // ?gpL2Leaf=0: TreeGen's own thinned L2 leaves (the pre-12-17 bush L2, for A/B)
-      return new URLSearchParams(location.search).get('gpL2Leaf') === '0' ? { ...r, l2LeafFromL1: false } : r;
+      return new URLSearchParams(pageSearch()).get('gpL2Leaf') === '0' ? { ...r, l2LeafFromL1: false } : r;
     });
     const tB = performance.now();
     // allSettled: one species that fails to build must not sink the other eleven
@@ -279,6 +300,7 @@ class GroundSystem implements System {
       }
       if (total > 0) this.nearDeps.blob = createBlobShadowMesh(this.scene, total);
     }
+    for (const st of this.states) if (this.packs.get(st)) this.queueRemount(st);
     this.booted = true;
     console.info(`[gp] ground fill ready: builds ${buildMs.toFixed(0)} ms wall (parallel), bakes ${bakeMs.toFixed(0)} ms` +
       ` (total ${(performance.now() - t0).toFixed(0)} ms), ${this.states.length} species`);
@@ -339,11 +361,11 @@ class GroundSystem implements System {
       const inRing = new Set(ring);
       // evict cached tiles that left the ring (else a long walk grows forever)
       for (const key of [...st.tiles.keys()]) if (!inRing.has(key)) st.tiles.delete(key);
-      st.queue = ring.filter((key) => !st.tiles.has(key) && !st.pending.has(key));
+      st.queue = ring.filter((key) => (!st.tiles.has(key) || this.rough.get(st)?.wants(key)) && !st.pending.has(key));
     }
     // one worker: a few tiles in flight, fed from the ring queue every update
     while (st.queue.length > 0 && st.pending.size < 6) this.request(st, st.queue.shift()!);
-    if (cam.distanceTo(st.lastSlam) > (st.spec.tree ? 1 : 4)) this.slamNear(st, cam);
+    if (cam.distanceTo(st.lastSlam) > (fadesTiers(st.spec) ? 1 : 4)) this.slamNear(st, cam);
     // PT.13 CP4: re-fade the field when the flight-height band (40 m) changes.
     const band = Math.floor((cam.y - this.height.heightAt(cam.x, cam.z)) / 40);
     if (band !== st.fadeBand) {
@@ -364,17 +386,14 @@ class GroundSystem implements System {
     const id = this.nextId++;
     this.reqOf.set(id, { st, key });
     st.pending.add(key);
-    // the worker caches the height/splat fields by seed: the DEM crosses once.
-    const demBytes = this.demSent ? null : this.demBytes;
-    this.demSent = true;
     w.postMessage({
-      kind: 'groundSites', id, species: st.idx, seed: this.deps.config.seed,
-      demBytes, trailShape: this.trailShape, baseR: st.baseR,
+      kind: 'groundSites', id, species: st.idx, habitat: this.habitat.name, seed: this.deps.config.seed,
+      trailShape: this.trailShape, baseR: st.baseR,
       extent: [k! * GROUND_TILE_M, j! * GROUND_TILE_M, (k! + 1) * GROUND_TILE_M, (j! + 1) * GROUND_TILE_M]
     });
   }
 
-  private onReply(m: { kind?: string; id?: number; records?: ArrayBuffer; error?: string }): void {
+  private onReply(m: SiteReply): void {
     if (m.kind !== 'groundSites-result' || m.id === undefined) return;
     const req = this.reqOf.get(m.id);
     if (!req) return;
@@ -383,6 +402,7 @@ class GroundSystem implements System {
     st.pending.delete(req.key);
     if (m.error || !m.records) { console.warn('[gp] tile failed', req.key, m.error); return; }
     st.tiles.set(req.key, new Float32Array(m.records));
+    this.rough.get(st)?.landed(req.key, m.at);
     this.occDirty = true; // PT.15 CP1b-occ: new sites change the occupancy mask too
     st.lastSlam.set(1e9, 0, 0); // new sites: re-slam the near pool (a still camera never moves 4 m)
     if (st.pending.size === 0 && st.queue.length === 0) this.queueRemount(st);
@@ -428,9 +448,6 @@ class GroundSystem implements System {
     let o = 0;
     for (const k of keys) { const t = st.tiles.get(k)!; rec.set(t, o); o += t.length; }
     const spec = st.spec;
-    // PT.16: an empty ring cannot make the first mount (createImpostorInstances builds its
-    // proto from placements[0]); wait - the next tile reply queues another remount.
-    if (!st.mounted && n === 0) return;
     if (st.mounted) {
       // PT.13 CP2: refill in place. No culler (cull:false at mount) means nothing else
       // repacks these attributes, so the whole ring draws exactly as before.
@@ -460,7 +477,7 @@ class GroundSystem implements System {
     };
     const imp = await mountFieldImpostor({
       scene: this.scene, owned: st.owned, packRoot: '', packVariant: 0,
-      packOverride: pack, recordsOverride: rec, seated: true, // the tile worker seated them
+      packOverride: pack, recordsOverride: n > 0 ? rec : STAND_IN, seated: true, // the tile worker seated them
       heightAt: (x, z) => this.height.heightAt(x, z),
       seaLevel: 0, cut: () => false, treeScale: treeScaleOf(spec), standParams: 1,
       density: den,
@@ -480,7 +497,7 @@ class GroundSystem implements System {
     st.mounted = imp;
     setFarLook(spec, imp);
     // ?gpImpShade=<f> (DIAGNOSTIC): re-measure the ground impostor relight (impostorLook.ts)
-    const shadeQ = Number(new URLSearchParams(location.search).get('gpImpShade'));
+    const shadeQ = Number(new URLSearchParams(pageSearch()).get('gpImpShade'));
     const shadeU = (imp?.material as THREE.ShaderMaterial | undefined)?.uniforms?.uShade;
     if (shadeU && shadeQ > 0) shadeU.value = shadeQ;
     // PT.13 CP4: a field first mounted from altitude starts hidden (band-change
@@ -521,18 +538,16 @@ class GroundSystem implements System {
   }
 
   dispose(): void {
+    this.gone = true;
     this.worker?.terminate();
-    if (this.nearDeps.blob) {
-      this.scene.remove(this.nearDeps.blob.mesh);
-      this.nearDeps.blob.mesh.geometry.dispose();
-      (this.nearDeps.blob.mesh.material as THREE.Material).dispose();
-      this.nearDeps.blob.mesh.dispose();
-    }
+    for (const r of this.rough.values()) r.dispose();
+    const blob = this.nearDeps.blob?.mesh;
+    if (blob) { this.scene.remove(blob); blob.geometry.dispose(); (blob.material as THREE.Material).dispose(); blob.dispose(); }
     for (const st of this.states) {
-      if (st.mounted) this.scene.remove(st.mounted);
+      if (st.mounted) { this.scene.remove(st.mounted); forgetDraws(st.mounted); }
       for (const d of [...st.owned, ...st.packOwned]) d.dispose();
-      for (const tier of st.nearTiers) for (const m of [tier.wood, tier.leaf]) { this.scene.remove(m); m.dispose(); }
-      st.nearMat?.bark.dispose(); st.nearMat?.leaf.dispose(); st.nearMat?.leafLite.dispose();
+      for (const tier of st.nearTiers) for (const m of [tier.wood, tier.leaf]) { this.scene.remove(m); m.geometry.dispose(); }
+      st.nearMat?.dispose();
     }
   }
 }

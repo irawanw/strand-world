@@ -7,6 +7,7 @@
  * Invariants: `enabled` false until R10; every group's shipped value is its OFF/identity
  * value until the planner flips it (realism.test.ts pins the table); workers get the flag
  * in their init message (armReal), never from a window they do not have. */
+import { pageSearch } from '../core/pageSearch';
 import { realQueryFrom } from './habitatLabQuery';
 import {GRASS_SHAPE_REAL, GRASS_STRIP_REAL, type GrassTuning, GRASS_LIGHT_REAL, GRASS_COLOR_REAL, GRASS_CARDS_REAL} from './realismGrass';
 import { GRASS_AERIAL_REAL } from './grass/aerial';
@@ -370,7 +371,7 @@ let armed: boolean | null = null;
 /** Is the mode on for this page? URL first (`?real=1` / `?real=0`), then REAL_V1.enabled. */
 export function realOn(): boolean {
   if (armed === null) {
-    const search = typeof window === 'undefined' ? '' : window.location.search;
+    const search = typeof window === 'undefined' ? '' : pageSearch();
     armed = realQueryFrom(search) ?? REAL_V1.enabled;
   }
   return armed;
@@ -414,7 +415,7 @@ export function tree3dDefault(urlValue: string | null): boolean {
  * the mode after import, and a LIVE page never arms the list (byte-identical golden). */
 export function realDefaultsArmed(): boolean {
   if (!realOn()) return false;
-  const search = typeof window === 'undefined' ? '' : window.location.search;
+  const search = typeof window === 'undefined' ? '' : pageSearch();
   // GC1: realKillBag() asks this per frame from the scatter bucket selectors. Parse the
   // URL once per search, not once per call (the same cache shape as ezGate.ts).
   if (search !== defaultsFrom) {

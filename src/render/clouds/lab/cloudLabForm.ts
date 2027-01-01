@@ -219,15 +219,24 @@ function mammatus({ puff, rand, jitter }: RecipeArgs): void {
   }
 }
 
+/** Rounded groups of puffs on a loose, shaken triangle grid, big and small, with open sky between:
+ * no rows, no common direction (puffs longer one way merge into parallel rolls). */
 function stratocumulus({ puff, rand, jitter }: RecipeArgs): void {
-  for (let i = -5; i <= 5; i++) {
-    for (let j = -6; j <= 6; j++) {
-      if (rand() < 0.21) continue;
-      const x = i * 2.12 + jitter(0.73);
-      const z = j * 1.86 + 0.48 * Math.sin(x * 0.92 + j * 0.8) + jitter(0.23);
-      const r = 0.66 + rand() * 0.84;
-      puff(x, 0.83 + jitter(0.13), z, 1.36 * r, 0.54 * r, 0.75 * r, 0.14);
-      puff(x - 0.63, 0.94 + jitter(0.24), z + 0.16, r, 0.47 * r, 0.57 * r);
+  for (let j = -5; j <= 5; j++) {
+    for (let i = -5; i <= 5; i++) {
+      if (rand() < 0.14) continue;
+      const cx = (i + 0.5 * (j & 1)) * 2.45 + jitter(0.85);
+      const cz = j * 2.2 + jitter(0.85);
+      const size = 0.6 + 0.75 * rand() ** 1.5;
+      const turn = rand() * Math.PI;
+      const n = 4 + Math.floor(rand() * 5);
+      for (let k = 0; k < n; k++) {
+        const a = k * 2.399 + turn;
+        const out = size * 1.25 * Math.sqrt(k / n) * (0.8 + 0.4 * rand());
+        const r = size * (0.95 - 0.45 * (k / n)) * (0.85 + 0.3 * rand());
+        const squash = 0.9 + 0.2 * rand();
+        puff(cx + out * Math.cos(a), 0.8 + 0.22 * (size - out) + jitter(0.1), cz + out * Math.sin(a), r * squash, 0.56 * r, r / squash, 0.14);
+      }
     }
   }
 }
@@ -247,6 +256,23 @@ function supercell({ puff, rand, jitter }: RecipeArgs): void {
     const a = i * 0.22;
     puff(-0.48 + 2.97 * Math.cos(a), 1.15 + jitter(0.43), 2.67 * Math.sin(a), 0.77, 0.46 + rand() * 0.51, 0.81);
   }
+}
+
+/** Towers of different height on shared flat bases, with gaps of clear sky: a group left, one tower beside the
+ * middle, small ones, and a leaning one far right (seen from the south side they stand mirrored). */
+function bank({ puff, rand, jitter }: RecipeArgs): void {
+  const tower = (x: number, wide: number, top: number, lean: number): void => {
+    puff(x, 0.5, 0, wide, 0.42, 1.5, 0.2);
+    const n = 9 + Math.round(top * 7);
+    for (let i = 0; i < n; i++) {
+      const h = ((i + rand()) / n) ** 1.25, r = (0.95 - 0.5 * h) * (0.55 + 0.5 * rand()) * (0.6 + 0.16 * top);
+      const out = wide * (1 - h) ** 0.8;
+      puff(x + jitter(out) + lean * h, 0.55 + top * h * (0.75 + 0.25 * rand()), jitter(1.3 * (1 - 0.5 * h)), r * 1.15, r, r * 1.1, 0.14);
+    }
+  };
+  for (const [x, wide, top, lean] of [[11.5, 2.2, 2, 0.4], [8.6, 2.4, 2.8, 0.7], [6, 1.5, 2.1, 0.5], [3.6, 1.5, 2, 0.3], [2.6, 0.9, 3.5, 0.5],
+    [-4.8, 1, 1.2, 0.2], [-7.4, 1.6, 2, -0.8], [-10.2, 0.6, 1.4, -0.3], [-13.2, 1.9, 2.1, -1.2], [-15, 1.1, 3.4, -1.4], [18.5, 1.8, 0.8, 0.2]] as const)
+    tower(x, wide, top, lean);
 }
 
 function sea({ puff, rand, jitter }: RecipeArgs): void {
@@ -269,6 +295,7 @@ const recipes: Readonly<Record<CloudLabFamily, Recipe>> = {
   stratocumulus,
   supercell,
   sea,
+  bank,
 };
 
 export function buildForm(id: CloudLabFamily, seed: number): CloudLabForm {

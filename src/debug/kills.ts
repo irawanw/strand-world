@@ -15,6 +15,7 @@
  * name here; the shader block must leave the default path untouched when the
  * define is absent. */
 
+import { pageSearch } from '../core/pageSearch';
 import { urlParams } from '../core/urlQuery';
 
 /** Terrain fragment features that can be killed (`?tk=<name>[,<name>]`). */
@@ -170,7 +171,7 @@ function cachedBag(
   prefix: string,
   parse: (raw: string) => Record<string, string>
 ): KillBag {
-  const search = typeof window === 'undefined' ? '' : window.location.search;
+  const search = typeof window === 'undefined' ? '' : pageSearch();
   const key = `${search}\u0000${param}\u0000${prefix}`;
   let byKey = bagCaches.get(allowed);
   if (!byKey) { byKey = new Map(); bagCaches.set(allowed, byKey); }

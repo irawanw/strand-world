@@ -402,3 +402,5 @@ export const POSES: Record<string, Pose> = {
 export function poseFromCam(c: CamSpec): Pose {
   return { x: c.x, z: c.z, y: c.y, yaw: c.yaw, pitch: c.pitch, timeOfDay: c.tHours / 24 };
 }
+
+export { placePose } from './placePose';

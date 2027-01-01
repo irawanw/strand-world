@@ -58,6 +58,7 @@
  * bump WORLD_VERSION - the landforms move. Adding a level costs memory, not
  * correctness; `cutLevels` must stay ascending (config/dem.ts). */
 import { clamp, smoothstep } from '../../core/math';
+import type { PlaceLand } from '../earth/cover';
 import { bilinear, sampleFloat } from './gridSample';
 import { deepenGullies } from './deepenGullies';
 import { GULLY_DEEPEN_V1, type GullyDeepenTuning } from '../../config/ground/erosion';
@@ -73,8 +74,7 @@ export const DEM_MAGIC = 'SDEM';
 export const DEM_HEADER_BYTES = 64;
 /** The one header version this reader accepts. */
 export const DEM_VERSION = 2;
-/** Stored units per metre that `DEM_VERSION` requires (u32 `mmPerUnit` at byte 56
- * is 100, i.e. decimetres). */
+/** Stored units per metre of the shipped files (u32 `mmPerUnit` at byte 56 = 100). */
 export const DEM_UNITS_PER_M = 10;
 
 /** The decoded header, for the debug panel and the loader log line. */
@@ -97,11 +97,19 @@ export interface DemHeader {
   /** Worst straight data seam found before / after levelling. */
   seamBefore: number;
   seamAfter: number;
+  /** Stored units per metre: 10, or 5 where the window's relief passes 3.2 km. */
+  unitsPerM: number;
+  /** Metres this window was lowered by (world/earth/place.ts): real height = height + baseM. */
+  baseM: number;
 }
 
 /** One loaded elevation window. Immutable after decode. */
 export interface DemMap {
+  /** Centre of the fine window, frame metres (world/earth/groundWindow.ts); absent = 0, 0 for good. */
+  readonly at?: { readonly cx: number; readonly cz: number; readonly cut?: { readonly x: number; readonly z: number; readonly half: number } };
   readonly header: DemHeader;
+  /** What the place says about its land (world/earth/cover.ts); absent = the home country's rules. */
+  readonly land?: PlaceLand;
   /** Texels per side of level 0. */
   readonly n: number;
   /** Half the ground span: the window covers [-halfM, +halfM] in x and z. */
@@ -145,10 +153,15 @@ export interface DemMap {
  * to each worker ONCE as the `dem:set` bootstrap (workers/demChannel.ts) instead
  * of a 2 MB clone per task, and the decoded map for the main thread. */
 export interface DemSource {
-  readonly bytes: ArrayBuffer;
+  /** What a worker is sent: the packed ground, as a Blob once it can slide (a cheap handle to post). */
+  readonly bytes: ArrayBuffer | Blob;
   readonly map: DemMap;
   /** Decode time in ms, for the loader line and the shot log. */
   readonly ms: number;
+  /** Called each time the ground window has moved (world/earth/liveGround.ts); absent = it never does. */
+  onSlide?(sink: (bytes: Blob) => void): () => void;
+  /** Settles when the window is finished to its border: whoever places things once waits for it. */
+  whole?(): Promise<void>;
 }
 
 /** One line for the console, the info panel and the shot log: which window, how
@@ -179,11 +192,7 @@ export function decodeDemHeader(bytes: ArrayBuffer | ArrayBufferView): DemHeader
   const spanM = view.getUint32(12, true);
   const cellM = view.getFloat32(44, true);
   const mmPerUnit = view.getUint32(56, true);
-  if (mmPerUnit !== 1000 / DEM_UNITS_PER_M) {
-    throw new Error(
-      `dem: unit ${mmPerUnit} mm/texel unsupported (need ${1000 / DEM_UNITS_PER_M})`,
-    );
-  }
+  if (mmPerUnit !== 100 && mmPerUnit !== 200) throw new Error(`dem: unit ${mmPerUnit} mm/texel unsupported`);
   if (view.byteLength < headerLen + n * n * 2) {
     throw new Error(`dem: truncated payload (${view.byteLength} B for ${n}^2 texels)`);
   }
@@ -199,6 +208,8 @@ export function decodeDemHeader(bytes: ArrayBuffer | ArrayBufferView): DemHeader
     cellM,
     seamBefore: view.getFloat32(48, true),
     seamAfter: view.getFloat32(52, true),
+    unitsPerM: 1000 / mmPerUnit,
+    baseM: view.getFloat32(60, true),
   };
 }
 
@@ -241,7 +252,7 @@ function hasGullyTag(view: DataView, n: number): boolean {
 /** The survey with its own gullies cut deeper (deepenGullies.ts), marked GUL1. ~1.1 s, so
  * the deploy bakes it; a raw file (dev server) is cut at load by prepareDem instead. */
 export function bakeGullies(bytes: ArrayBuffer, g: GullyDeepenTuning = GULLY_DEEPEN_V1): ArrayBuffer {
-  const { n, cellM, seaLevelM } = decodeDemHeader(bytes);
+  const { n, cellM, seaLevelM, unitsPerM } = decodeDemHeader(bytes);
   const src = asDataView(bytes);
   if (!g.on || hasGullyTag(src, n) || readDrainageTrailer(src, n)) return bytes;
   const end = payloadEnd(n);
@@ -249,9 +260,9 @@ export function bakeGullies(bytes: ArrayBuffer, g: GullyDeepenTuning = GULLY_DEE
   out.set(new Uint8Array(bytes, 0, end));
   const view = new DataView(out.buffer);
   const raw = new Float32Array(n * n);
-  for (let i = 0; i < raw.length; i++) raw[i] = src.getInt16(DEM_HEADER_BYTES + i * 2, true) / DEM_UNITS_PER_M;
+  for (let i = 0; i < raw.length; i++) raw[i] = src.getInt16(DEM_HEADER_BYTES + i * 2, true) / unitsPerM;
   const h = deepenGullies(raw, n, cellM, seaLevelM, g);
-  for (let i = 0; i < raw.length; i++) view.setInt16(DEM_HEADER_BYTES + i * 2, Math.round(h[i]! * DEM_UNITS_PER_M), true);
+  for (let i = 0; i < raw.length; i++) view.setInt16(DEM_HEADER_BYTES + i * 2, Math.round(h[i]! * unitsPerM), true);
   for (let i = 0; i < 4; i++) view.setUint8(end + i, GULLY_TAG.charCodeAt(i));
   return out.buffer;
 }
@@ -278,7 +289,7 @@ export function appendDrainage(bytes: ArrayBuffer, t: DemTuning = DEM_V1): Array
   if (readDrainageTrailer(view, n)) return bytes;
   const N = n * n;
   const level0 = new Float32Array(N);
-  for (let i = 0; i < N; i++) level0[i] = view.getInt16(DEM_HEADER_BYTES + i * 2, true) / DEM_UNITS_PER_M;
+  for (let i = 0; i < N; i++) level0[i] = view.getInt16(DEM_HEADER_BYTES + i * 2, true) / header.unitsPerM;
   const drain = buildDrainage(level0, n, header.seaLevelM, t.drainage);
   const gully = buildGullyWeight(drain, level0, n, header.cellM, header.seaLevelM, t.drainage);
   const end = payloadEnd(n);
@@ -299,43 +310,56 @@ export function appendDrainage(bytes: ArrayBuffer, t: DemTuning = DEM_V1): Array
  * one, so the payload is read through the DataView (an Int16Array view would need
  * an even byteOffset, which a slice of a bigger buffer does not guarantee) and
  * converted from decimetres to Float32 metres exactly once, here. */
-export function decodeDem(bytes: ArrayBuffer | ArrayBufferView, t: DemTuning = DEM_V1): DemMap {
-  const header = decodeDemHeader(bytes);
-  const view = asDataView(bytes);
-  const n = header.n;
-  const level0 = new Float32Array(n * n);
-  const base = view.byteOffset + DEM_HEADER_BYTES;
-  for (let i = 0; i < n * n; i++) level0[i] = view.getInt16(base + i * 2, true) / DEM_UNITS_PER_M;
+export const decodeDem = (bytes: ArrayBuffer | ArrayBufferView, t: DemTuning = DEM_V1): DemMap => demOf(demParts(bytes, t), t);
 
-  const { levels, grids, side, invCell } = buildMipLevels(n, level0, header.cellM, t);
-  const sea = header.seaLevelM;
-  const depthCm = seaDepthCm(level0, sea, header.cellM, t);
-  // The shore field: the stored grid with the ocean floored (see
-  // `shallowFloor`), read with a bilinear tap only where the waterline is.
-  // Built here, once, in every consumer that decodes the window (main thread
-  // and each worker), from fixed-order arithmetic on the same bytes - so it
-  // stays a pure function of (x, z) and the bake, the walk surface and the
-  // tests cannot disagree.
-  const shore = shallowFloor(level0, sea, t.shoreOceanFloorM);
+/** Everything decoding computes: plain arrays, so a worker does the work and hands them over. */
+export interface DemParts {
+  readonly header: DemHeader;
+  readonly grids: Float32Array[];
+  readonly side: number[];
+  readonly invCell: number[];
+  readonly depthCm: Int16Array;
+  readonly shore: Float32Array;
+  readonly land: number;
+  readonly drain: Float32Array | null;
+  readonly gully: Float32Array | null;
+}
+
+export function demParts(bytes: ArrayBuffer | ArrayBufferView, t: DemTuning = DEM_V1): DemParts {
+  const header = decodeDemHeader(bytes);
+  const view = asDataView(bytes); // starts at the payload's own offset
+  const n = header.n, sea = header.seaLevelM;
+  const level0 = new Float32Array(n * n);
+  for (let i = 0; i < n * n; i++) level0[i] = view.getInt16(DEM_HEADER_BYTES + i * 2, true) / header.unitsPerM;
   let land = 0;
   for (let i = 0; i < n * n; i++) if (level0[i]! > sea) land++;
+  // drainage + gully: from the load-time trailer when the bytes carry one, else built on first use
+  const pre = readDrainageTrailer(view, n), { grids, side, invCell } = buildMipLevels(n, level0, header.cellM, t);
+  return {
+    header, grids, side, invCell, land,
+    depthCm: seaDepthCm(level0, sea, header.cellM, t),
+    // The shore field: the stored grid with the ocean floored (see `shallowFloor`), read with a
+    // bilinear tap only where the waterline is.
+    shore: shallowFloor(level0, sea, t.shoreOceanFloorM),
+    drain: pre?.drain ?? null, gully: pre?.gully ?? null
+  };
+}
 
-  const halfM = header.spanM / 2;
+/** The readers over decoded parts; costs nothing until a sample is asked for. */
+export function demOf(parts: DemParts, t: DemTuning = DEM_V1): DemMap {
+  const { header, grids, side, invCell, depthCm, shore, land } = parts, level0 = grids[0]!;
+  const n = header.n, sea = header.seaLevelM, halfM = header.spanM / 2;
   const outsideM = (x: number, z: number) =>
     Math.max(Math.abs(x) - halfM, Math.abs(z) - halfM, 0);
   const shoreCtx: ShoreCtx = { t, sea, depthCm, n, halfM, cellM: header.cellM };
-  // drainage + gully: from the load-time trailer when the bytes carry one
-  // (appendDrainage - every worker then reads instead of rebuilding), else lazily.
-  const pre = readDrainageTrailer(view, n);
-  let drain: Float32Array | null = pre?.drain ?? null;
-  let gully: Float32Array | null = pre?.gully ?? null;
+  let { drain, gully } = parts;
 
   return {
     header,
     n,
     halfM,
     cellM: header.cellM,
-    levels,
+    levels: grids.length,
     landFraction: land / (n * n),
     sampleM: (x, z, cut: HeightCut = CUT_FULL) => {
       const k = t.cutLevels[cut] ?? 0;

@@ -67,7 +67,7 @@ export interface ForbPlant {
  * Every gate is a smoothstep, never a hard cut: a hard cut is an iso-contour
  * drawn on the map (the no-pop rule, docs/G4_NEAR_GROUND.md). */
 export function forbDensityAt(
-  q: Pick<SplatQuery, 'slopeDeg' | 'forest' | 'moisture' | 'vegMoisture'>,
+  q: Pick<SplatQuery, 'slopeDeg' | 'forest' | 'moisture' | 'vegMoisture' | 'sand'>,
   weights: readonly { layer: number; weight: number }[],
   cfg = FORBS_V1
 ): number {
@@ -81,7 +81,7 @@ export function forbDensityAt(
   // weight alone cannot express it: under a canopy the splat still blends
   // grass_ground in (the A2 probe), so the rule reads the CANOPY FIELD too -
   // same input the moss bias proxy uses in grass.vert.
-  d *= 1 - smoothstep(r.forestFoot, r.forestTop, q.forest);
+  d *= (1 - smoothstep(r.forestFoot, r.forestTop, q.forest)) * (1 - (q.sand ?? 0));
   // slope: full below slopeRampDeg, gone at slopeMaxDeg.
   d *= 1 - smoothstep(r.slopeRampDeg, r.slopeMaxDeg, q.slopeDeg);
   // dry field: a dry meadow thins clumps (the sward's dry palette, same idea).

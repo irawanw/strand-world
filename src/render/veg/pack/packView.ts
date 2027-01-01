@@ -5,12 +5,13 @@
  * unlit materials so shape/density are judged without runtime lighting. Uses ?poc=1's empty square.
  * Invariants: no game state mutated except the review pose; lab-only URL flag.
  * How to change safely: this is a lab view only — never armed without the URL flag. */
+import { pageSearch } from '../../../core/pageSearch';
 import * as THREE from 'three';
 import type { App } from '../../../app/App';
 import { loadPack } from './packLoader';
 
 export async function mountPackView(app: App): Promise<void> {
-  const spec = new URLSearchParams(location.search).get('packview');
+  const spec = new URLSearchParams(pageSearch()).get('packview');
   if (!spec) return;
   const [kind, vs] = spec.split('/');
   const variant = Number(vs ?? 0) || 0;

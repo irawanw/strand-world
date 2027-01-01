@@ -14,12 +14,12 @@
  * bundles the worker as a module worker. A second worker only helps if the bake time
  * becomes the limiter on a slow CPU; the fade already hides latency. */
 import { WorkerAdapter, WorkerPool } from './pool';
-import { makeDemSet } from './demChannel';
+import { followGround, makeDemSet } from './demChannel';
 import type { ShoreJobResult, ShoreRequest } from './shoreJob';
 import type { DemSource } from '../world/dem/demMap';
 
 export function createShorePool(dem?: DemSource | null): WorkerPool<ShoreJobResult, never> {
-  return new WorkerPool<ShoreJobResult, never>(
+  const pool = new WorkerPool<ShoreJobResult, never>(
     () =>
       new WorkerAdapter(
         new Worker(new URL('./shore.worker.ts', import.meta.url), { type: 'module' })
@@ -27,6 +27,8 @@ export function createShorePool(dem?: DemSource | null): WorkerPool<ShoreJobResu
     1,
     dem ? makeDemSet(dem.bytes) : null
   );
+  followGround(dem, (msg) => pool.broadcast(msg));
+  return pool;
 }
 
 /** Start one shore bake. The fixed key is the cancellation policy (see header). */

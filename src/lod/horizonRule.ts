@@ -11,6 +11,7 @@
  * Kinds covered by the POC: the rock stream ('scatter') - flowers follow.
  * How to change safely: numbers live in HORIZON_RULE_V1 and reach GLSL only through
  * hzDefines(); the shader math is lib/horizonRule.glsl. */
+import { pageSearch } from '../core/pageSearch';
 
 export const HORIZON_RULE_V1 = {
   /** the share of an instance's band it takes to go under; the start inside the rest
@@ -36,7 +37,7 @@ let armed: boolean | null = null;
 /** Is the horizon-rule POC armed on this page (`?hz=1`)? Read once. */
 export function hzOn(): boolean {
   if (armed === null) {
-    const search = typeof window === 'undefined' ? '' : window.location.search;
+    const search = typeof window === 'undefined' ? '' : pageSearch();
     armed = new URLSearchParams(search).get('hz') === '1';
   }
   return armed;

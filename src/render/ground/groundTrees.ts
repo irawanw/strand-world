@@ -11,6 +11,7 @@
  * - every near tier casts in all three sun cascades, with the wind-moved depth twins.
  * How to change safely: light, bake and mask belong to the stand (veg/pt); change them there and
  *   both kinds of tree move together. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import { GROUND_SWAY, type GroundSpeciesSpec } from '../../config/habitat/compositions/groundCover';
 import { PT_BUSH_WIND, PT_FORB_SWAY, PT_OAK_FLUTTER, PT_OAK_STRENGTH_PER_MPS, PT_OAK_WIND } from '../../config/ptWind';
@@ -18,6 +19,7 @@ import { setPtTreeFarLook } from '../../config/impostorLook';
 import { bakePtImpostor, type PtImpostorBakeResult } from '../../veg/pt/ptImpostorBake';
 import type { PtBuildResult } from '../../veg/pt/ptBuild';
 import { ptMaterials, leafRoughFloorFor, type PtMaterials } from '../../veg/pt/ptMaterials';
+import type { PlantMesh } from '../../veg/pt/plantMesh';
 import { installLevelFadeMask } from '../../veg/pt/ptStand';
 import { ALL_CASCADES, registerCaster } from '../shadow/shadowCasters';
 import { U } from '../shared/uniforms';
@@ -26,6 +28,9 @@ const PACK_HEIGHT = 25;
 /** Metres over which one near tier dithers into the next. */
 export const TIER_FADE_M = 5;
 
+/** Rows whose near tiers dither into each other; the pool then follows the camera every metre. */
+export const fadesTiers = (spec: GroundSpeciesSpec): boolean => spec.tree === true || spec.lightL2 === true;
+
 /** World scale of the far pack per unit of record scale. */
 export function treeScaleOf(spec: GroundSpeciesSpec): number {
   return spec.tree ? spec.heightM / PACK_HEIGHT : 1;
@@ -33,18 +38,20 @@ export function treeScaleOf(spec: GroundSpeciesSpec): number {
 
 /** The species' one near material pair. */
 export function nearMaterialsOf(spec: GroundSpeciesSpec, built: PtBuildResult, groundShade: boolean): PtMaterials {
-  const branchOn = built.lods[0]!.wood.hasAttribute('bwind') && new URLSearchParams(location.search).get('ptBranchWind') !== '0';
+  const branchOn = built.lods[0]!.wood.hasAttribute('bwind') && new URLSearchParams(pageSearch()).get('ptBranchWind') !== '0';
   if (spec.tree) {
     const mats = ptMaterials(built.maps, spec.heightM, {
-      instanced: true, branch: branchOn ? PT_OAK_WIND : null, canopy: true, leafTint: spec.leafTint ?? [1, 1, 1]
+      placed: true, branch: branchOn ? PT_OAK_WIND : null, canopy: true, leafTint: spec.leafTint ?? [1, 1, 1]
     });
     installLevelFadeMask([mats.bark, mats.leaf]);
     return mats;
   }
-  return ptMaterials(built.maps, spec.heightM, {
+  const mats = ptMaterials(built.maps, spec.heightM, {
     groundShade, leafRoughFloor: leafRoughFloorFor(spec.species),
-    instanced: true, branch: branchOn ? PT_BUSH_WIND : null, forb: branchOn ? null : PT_FORB_SWAY
+    placed: true, branch: branchOn ? PT_BUSH_WIND : null, forb: branchOn ? null : PT_FORB_SWAY
   });
+  if (fadesTiers(spec)) installLevelFadeMask([mats.bark, mats.leaf]);
+  return mats;
 }
 
 /** The species' far pack. A tree bakes from L2, the mesh it hands over to. */
@@ -59,41 +66,36 @@ export function setFarLook(spec: GroundSpeciesSpec, imp: THREE.Mesh | null): voi
   if (spec.tree) setPtTreeFarLook((imp?.material as THREE.ShaderMaterial | undefined)?.uniforms, spec.leafTint ?? [1, 1, 1], spec.farShade);
 }
 
-/** Drive every species from the live wind (and, for trees, the live sun and sky). */
+/** Drive every species from the live wind, sun and sky: a fixed sun makes a plant glow at night. */
 export function driveGroundPlants(states: ReadonlyArray<{ readonly spec: GroundSpeciesSpec; nearMat: PtMaterials | null }>): void {
   const k = Math.min(GROUND_SWAY.max, GROUND_SWAY.perMps * U.uWindSpeed.value);
   const d = U.uWindDir.value; // (x, z) - the TSL breeze is (cos a, sin a) on (x, z)
   const direction = (Math.atan2(d.y, d.x) * 180) / Math.PI;
   for (const { spec, nearMat } of states) {
     if (!nearMat) continue;
-    if (!spec.tree) { nearMat.wind.update(U.uTime.value, k, { direction, flutter: GROUND_SWAY.flutter }); continue; }
-    nearMat.wind.update(U.uTime.value, PT_OAK_STRENGTH_PER_MPS * U.uWindSpeed.value, { direction, flutter: PT_OAK_FLUTTER });
+    if (spec.tree) nearMat.wind.update(U.uTime.value, PT_OAK_STRENGTH_PER_MPS * U.uWindSpeed.value, { direction, flutter: PT_OAK_FLUTTER });
+    else nearMat.wind.update(U.uTime.value, k, { direction, flutter: GROUND_SWAY.flutter });
     nearMat.setSun(U.uKeyDir.value, U.uKeyColor.value, 1);
     nearMat.setAmbient(U.uSkyColor.value, U.uGroundColor.value);
   }
 }
 
-interface Tier { wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh }
+interface Tier { wood: PlantMesh; leaf: PlantMesh }
 
-/** Give a tree's near tiers their per-instance fade and register them as sun casters. */
+/** Register a tree's near tiers as sun casters. */
 export function armTreeTiers(tiers: readonly Tier[], mats: PtMaterials): void {
-  for (const t of tiers) for (const m of [t.wood, t.leaf]) {
-    m.geometry.setAttribute('iFade', new THREE.InstancedBufferAttribute(new Float32Array(m.instanceMatrix.count).fill(1), 1));
-  }
-  const live = (m: THREE.InstancedMesh): THREE.InstancedMesh[] => (m.count > 0 ? [m] : []);
-  registerCaster({ provider: () => tiers.flatMap((t) => live(t.wood)), depthFor: () => mats.barkDepth, cascades: ALL_CASCADES });
-  registerCaster({ provider: () => tiers.flatMap((t) => live(t.leaf)), depthFor: () => mats.leafDepth, cascades: ALL_CASCADES });
+  const live = (m: PlantMesh): PlantMesh[] => (m.live > 0 ? [m] : []);
+  registerCaster({ provider: () => tiers.flatMap((t) => live(t.wood)), depthFor: () => mats.barkDepth, cascades: ALL_CASCADES }, mats.barkDepth);
+  registerCaster({ provider: () => tiers.flatMap((t) => live(t.leaf)), depthFor: () => mats.leafDepth, cascades: ALL_CASCADES }, mats.barkDepth);
 }
 
-/** Share of the way from a tier into the next at distance d, 0..1 (the last TIER_FADE_M before the edge). */
+/** Share of the way from a tier into the next at distance d, 0..1: the last TIER_FADE_M before the edge, half of a short tier. */
 export function tierBlend(d: number, edgeM: number): number {
-  return Math.min(1, Math.max(0, (d - (edgeM - TIER_FADE_M)) / TIER_FADE_M));
+  const w = Math.min(TIER_FADE_M, edgeM / 2);
+  return Math.min(1, Math.max(0, (d - (edgeM - w)) / w));
 }
 
-/** Write one instance's fade; uploads only a value that changed. */
+/** Write one plant's fade. */
 export function setFade(tier: Tier, i: number, f: number): void {
-  for (const m of [tier.wood, tier.leaf]) {
-    const a = m.geometry.getAttribute('iFade') as THREE.InstancedBufferAttribute;
-    if (a.array[i] !== Math.fround(f)) { a.array[i] = f; a.needsUpdate = true; }
-  }
+  tier.wood.setFadeAt(i, f); tier.leaf.setFadeAt(i, f);
 }

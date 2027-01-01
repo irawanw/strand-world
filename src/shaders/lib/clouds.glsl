@@ -357,6 +357,16 @@ vec3 cloudLabOverSky(vec3 sky, vec3 dir) {
   return c.rgb + clamp(c.a, 0.0, 1.0) * sky;
 }
 
+// CLOUD_VOLUME_ONLY (the WebGPU shaders, whose clouds are always the volumetric layer): without the sheet path
+// three.js has far less to build - it writes every call of a function out anew, here up to 50 times.
+#ifdef CLOUD_VOLUME_ONLY
+vec3 cloudOverSky(vec3 sky, vec3 dir, vec3 camPos, vec3 sunDir, vec2 wind, float time) {
+  return cloudLabOverSky(sky, dir);
+}
+vec3 cloudOverSkyMean(vec3 sky, vec3 dir, vec3 camPos, vec3 sunDir, vec2 wind, float time) {
+  return cloudLabOverSky(sky, dir);
+}
+#else
 vec3 cloudOverSky(vec3 sky, vec3 dir, vec3 camPos, vec3 sunDir, vec2 wind, float time) {
   if (uCloudLabOn > 0.5) return cloudLabOverSky(sky, dir);
   return cloudComposite(sky, dir, camPos, sunDir, wind, time, CLOUD_AUTO_MIP, CLOUD_AUTO_LOD);
@@ -383,3 +393,4 @@ vec3 cloudOverSkyMean(vec3 sky, vec3 dir, vec3 camPos, vec3 sunDir, vec2 wind, f
     mix(CLOUD_AUTO_LOD, CLOUD_MEAN_LOD, mean)
   );
 }
+#endif

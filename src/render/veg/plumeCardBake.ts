@@ -18,6 +18,7 @@
  *   - bake budget: 5 ms (the log line says the honest warm number).
  * How to change safely: the card fills the target; the fragment's uv comes from
  * gl_FragCoord/uPx, so a new target size only needs `uPx` and the plate to agree. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import { createBakeSession, bakeFieldQuad, bakeTarget } from '../scatter/bakeSession';
 import { resolveGlsl } from '../shared/glslIncludes';
@@ -57,7 +58,7 @@ export function plumeCardViewRequested(): boolean {
     const dbg =
       typeof window === 'undefined'
         ? ''
-        : (new URLSearchParams(window.location.search).get('dbg') ?? '').trim().toLowerCase();
+        : (new URLSearchParams(pageSearch()).get('dbg') ?? '').trim().toLowerCase();
     asked = dbg === 'plumecard' || dbg === 'plumecard=1';
   }
   return asked;

@@ -12,7 +12,7 @@
 import { fail, reply, startWorker } from './workerHost';
 import { VegJob, type VegCellsResult, type VegInit, type VegKind } from './vegJob';
 
-let job: VegJob | null = null;
+let job: VegJob | null = null, last: VegInit | null = null;
 
 startWorker({
   type: 'veg:cells',
@@ -20,14 +20,14 @@ startWorker({
     job = null; // the window changed the ground: rebuild everything
   },
   run(msg, dem) {
-    if (!job) job = new VegJob(dem);
+    if (!job) { job = new VegJob(dem); if (last) job.init(last); }
     const { init, kind, keys } = msg.payload as {
       init?: VegInit;
       kind?: VegKind;
       keys?: Int32Array;
     };
     try {
-      if (init) job.init(init);
+      if (init) { last = init; job.init(init); }
       const res: VegCellsResult = job.cells(kind!, keys!);
       reply(msg.id, res, [res.keys.buffer, res.offsets.buffer, res.data.buffer]);
     } catch (e) {

@@ -5,6 +5,7 @@
  * window.__PACK_BAKE for the remote harness to write to disk. No a.download (unreliable headless).
  * Invariants: the 3 variants differ only in (seed, heightM); genHash pins the generator inputs.
  * How to change safely: adding a kind = one entry here + a build<Kind>Pack module. */
+import { pageSearch } from '../../../core/pageSearch';
 import { IMPOSTOR_BAKE } from '../../../config/impostorBake';
 import { coverageThresholds } from './coverageThresholds';
 import * as THREE from 'three';
@@ -111,7 +112,7 @@ export async function bakeOakPacks(app: App, opts: { depthFull?: boolean } = {})
 
     // Optional in-memory review stage: avoids the loader's boot-time fetch contention on the
     // 3060. `?bakepack=oak&bakeview=1` renders the SAME 12 m object that was just baked.
-    if (preview && new URLSearchParams(location.search).get('bakeview') === '1') {
+    if (preview && new URLSearchParams(pageSearch()).get('bakeview') === '1') {
       const g = preview.geometry;
       const part = g.getAttribute('aPart');
       const col = new Float32Array(part.count * 3);
@@ -128,7 +129,7 @@ export async function bakeOakPacks(app: App, opts: { depthFull?: boolean } = {})
       console.info('[packview] in-memory stage mounted', part.count, 'vertices');
     }
 
-    if (preview && new URLSearchParams(location.search).get('impmatch') === '1') await mountImpostorReview(app, preview);
+    if (preview && new URLSearchParams(pageSearch()).get('impmatch') === '1') await mountImpostorReview(app, preview);
     result.done = true;
   } catch (e) {
     result.error = e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e);
@@ -161,7 +162,7 @@ async function mountImpostorReview(app: App, preview: Preview): Promise<void> {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const real = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   real.position.copy(centre);
-  const mode = new URLSearchParams(location.search).get('impmode') ?? 'mesh';
+  const mode = new URLSearchParams(pageSearch()).get('impmode') ?? 'mesh';
   real.visible = mode === 'mesh';
   imp.mesh.visible = mode === 'imp';
   app.scene.add(real, imp.mesh);
@@ -207,7 +208,7 @@ export async function bakeFloraPacks(app: App): Promise<BakeResult> {
     }
     result.manifest = JSON.stringify({ version: 2, kind: 'flora', packs }, null, 1);
     result.files['manifest.json'] = `data:application/json;base64,${btoa(result.manifest)}`;
-    if (preview && new URLSearchParams(location.search).get('bakeview') === '1') {
+    if (preview && new URLSearchParams(pageSearch()).get('bakeview') === '1') {
       mountPatchStage(app, preview, { z: -696.5, y: 3.6, pitch: -0.18 });
       const plants = realForbPlants(211 + 17);
       console.info(`[packview] R2 forb stage: ${plants.length} real plants, ` +
@@ -234,7 +235,7 @@ async function waitStandL0(): Promise<THREE.Mesh[] | null> {
       await new Promise((r) => setTimeout(r, 2000)); // let the 2 s LOD fades settle
       return meshes;
     }
-    if (i > 60 && !new URLSearchParams(location.search).has('lab')) return null;
+    if (i > 60 && !new URLSearchParams(pageSearch()).has('lab')) return null;
     await new Promise((r) => setTimeout(r, 250));
   }
   return null;
@@ -332,7 +333,7 @@ async function bakeSotmPack(app: App): Promise<BakeResult> {
 
 /** Dispatch `?bakepack=<kind>` to the right family baker (keeps species words out of App.ts). */
 export function bakePacks(app: App): Promise<BakeResult> {
-  const kind = new URLSearchParams(location.search).get('bakepack') ?? '';
+  const kind = new URLSearchParams(pageSearch()).get('bakepack') ?? '';
   if (kind === 'sotm') return bakeSotmPack(app);
   if (kind === 'grass') return bakeGrassPacks(app);
   if (kind === 'flora') return bakeFloraPacks(app);
@@ -371,7 +372,7 @@ export async function bakeGrassPacks(app: App): Promise<BakeResult> {
     }
     result.manifest = JSON.stringify({ version: 2, kind: 'grass', packs }, null, 1);
     result.files['manifest.json'] = `data:application/json;base64,${btoa(result.manifest)}`;
-    if (preview && new URLSearchParams(location.search).get('bakeview') === '1') {
+    if (preview && new URLSearchParams(pageSearch()).get('bakeview') === '1') {
       mountPatchStage(app, preview, { z: -697, y: 3.7, pitch: -0.13 });
       const { SLOT_COUNT, SLOTS_PER_M2, FANS_PER_SLOT } = await import('../../../lab/poc/grassPatch');
       console.info(`[packview] R2 grass stage: ${preview.getAttribute('position').count} verts, ` +

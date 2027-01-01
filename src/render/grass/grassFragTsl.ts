@@ -11,6 +11,7 @@
  * melts into the same sky band as the ground behind it.
  * How to change safely: change the GLSL chunk and this function in one commit;
  * the paired u1 gate plate is the proof. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import type { Node } from 'three/webgpu';
 import {
@@ -41,7 +42,7 @@ import { CANOPY_V1 } from '../../config/canopy';
 export const GRASS_A2C = REAL_V1.post.msaaSamples > 0
   // `?a2c=0` is the A/B escape for the R2 before|after pair and the dot metric: it
   // restores the bayer path in the same build, so both arms share every other byte.
-  && (typeof location === 'undefined' || new URLSearchParams(location.search).get('a2c') !== '0');
+  && (typeof location === 'undefined' || new URLSearchParams(pageSearch()).get('a2c') !== '0');
 /** A blade faded below this draws nothing at all (a discard before the lighting). */
 const A2C_FLOOR = 0.02;
 
@@ -81,7 +82,7 @@ const sky = createSkyRadianceTsl();
 /** X7 A/B: `?gshadow=0` removes the grass cascade lookup without changing the
  *  material set, so the same build measures the before/after cost and plate pair. */
 const GRASS_SHADOW_ON = typeof location === 'undefined'
-  || new URLSearchParams(location.search).get('gshadow') !== '0';
+  || new URLSearchParams(pageSearch()).get('gshadow') !== '0';
 
 /** Copy one uniform value in the shape TSL accepts (Color -> Vector3). */
 function bindable(v: unknown): unknown {

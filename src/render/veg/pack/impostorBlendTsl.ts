@@ -13,6 +13,7 @@
  * Outputs: a MeshBasicNodeMaterial with a per-draw sync hook (userData.tslSync).
  * Switch: `?imp3=1` (A/B against the march material in the same build).
  * How to change safely: run tools lab95 (outline/colour/ants/sky) and flick before and after. */
+import { pageSearch } from '../../../core/pageSearch';
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import * as T from 'three/tsl';
@@ -30,6 +31,7 @@ import { forestShadeMap } from '../../shadow/forestShadeMap';
 import { farShadeMap } from '../../shadow/farShadeMap';
 import { ptShadeSpread, type PtLeafLook, type PtLeafNodes } from './impostorPtLight';
 import { crownTintTsl } from '../../../veg/pt/crownTintTsl';
+import { arrivalTsl } from '../../tsl/arrivalTsl';
 import { cloudShadowAtTsl } from '../../tsl/cloudShadowTsl';
 import { terrainLightRatioAt } from '../../tsl/slopeKeyTsl';
 
@@ -50,11 +52,11 @@ const Q = T as unknown as QF;
 /** Alpha-to-coverage for the blend impostor's cut: on whenever the scene target has MSAA
  *  (REAL_V1.post.msaaSamples > 0, as GRASS_A2C); ?impA2C=0 is the A/B escape. */
 const IMP_A2C = REAL_V1.post.msaaSamples > 0
-  && (typeof location === 'undefined' || new URLSearchParams(location.search).get('impA2C') !== '0');
+  && (typeof location === 'undefined' || new URLSearchParams(pageSearch()).get('impA2C') !== '0');
 /** Every PT tree pack is baked at 25 m height with radius 0.6 x height (ptImpostorBake R). */
 const PT_PACK_RADIUS_M = 15;
 /** ?impOldLight=1 (A/B): the far crowns before 12-31 - no sun shadow, their own colour numbers. */
-export const IMP_OLD_LIGHT = typeof location !== 'undefined' && new URLSearchParams(location.search).get('impOldLight') === '1';
+export const IMP_OLD_LIGHT = typeof location !== 'undefined' && new URLSearchParams(pageSearch()).get('impOldLight') === '1';
 const FN = T.Fn as unknown as (cb: () => N) => () => N;
 const f = (v: number): N => Q.float(v);
 const { hemiOctEncode, hemiOctDecode, frameRight, impBayer, anyOutOfFrame } =
@@ -77,7 +79,7 @@ const atlasUVLodP = (cell: N, uv: N, lod: N, grid: N, px: N): N => {
 const L = LIGHT as unknown as Record<'impShadeSpread' | 'vegAtmosphere', Fx>;
 
 export function imp3On(): boolean {
-  return typeof location !== 'undefined' && new URLSearchParams(location.search).get('imp3') === '1';
+  return typeof location !== 'undefined' && new URLSearchParams(pageSearch()).get('imp3') === '1';
 }
 
 /** PT.10f: the per-pack uniforms, PER MATERIAL. They were module-global nodes
@@ -124,7 +126,7 @@ function sharedGraph(tex: readonly [THREE.Texture, THREE.Texture, THREE.Texture]
   if (!g) {
     const bases = [Q.texture(tex[0]), Q.texture(tex[1]), Q.texture(tex[2])] as const;
     const pu = sharedPackU(bases);
-    g = { position: position(false, ptLeaf !== null), colour: colour(...bases, false, null, makeCovCut(undefined, pu), pu, groundShade,
+    g = { position: position(false, ptLeaf !== null, pu.uRadius), colour: colour(...bases, false, null, makeCovCut(undefined, pu), pu, groundShade,
       ptLeaf ? { ao: pu.uLeafMeanAo as never, rough: pu.uLeafMeanRough as never } : null) };
     sharedGraphs.set(key, g);
   }
@@ -154,7 +156,7 @@ function packValues(): PackVals['u'] {
 /** Mip bias for every blend impostor (world-constant, so one shared node is correct). A small
  *  positive bias reads coarser, smoother coverage: fewer isolated leaf holes that crawl when the
  *  camera moves (user 12-14 "dots moving"). ?impLodBias=<f> for A/B. */
-const LOD_BIAS_Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('impLodBias');
+const LOD_BIAS_Q = typeof location === 'undefined' ? null : new URLSearchParams(pageSearch()).get('impLodBias');
 export const impostorLodBias = T.uniform(LOD_BIAS_Q !== null && Number.isFinite(Number(LOD_BIAS_Q)) ? Number(LOD_BIAS_Q) : 0);
 /** FLY CP12-A: [sharp start, full soft] mip levels. Live config values written on every
  *  draw sync so the debug panel moves the coverage cut without a reload. */
@@ -167,6 +169,8 @@ const vOrigin = Q.varying(Q.vec3(), 'k5Origin'), vYaw = Q.varying(Q.float(), 'k5
 const vScale = Q.varying(Q.float(), 'k5Scale'), vKeep = Q.varying(Q.float(), 'k5Keep'), vLayer = Q.varying(Q.float(), 'k5Layer');
 const vCloudKey = Q.varying(Q.float(), 'k5CloudKey');
 const vSlopeRatio = Q.varying(Q.float(), 'k5SlopeRatio');
+/** 0..1 per plant, from the vertex stage: an interpolated origin is a hair off from pixel to pixel, which the hash blew up into stripes. */
+const vLuck = Q.varying(Q.float(), 'k5Luck');
 
 /** Local -> world with the MESH's yaw: x' = c x - s z, z' = s x + c z. */
 const toWorld = (p: N, c: N, s: N, sc: N, o: N): N => {
@@ -175,9 +179,14 @@ const toWorld = (p: N, c: N, s: N, sc: N, o: N): N => {
 };
 const rotDir = (n: N, c: N, s: N): N => Q.vec3(c.mul(n.x).sub(s.mul(n.z)), n.y, s.mul(n.x).add(c.mul(n.z)));
 
-function position(array: boolean, cloudKeyOn: boolean): N {
+/** A picture hangs at its plant's middle: `radius` below it the foot, from where a late one grows (arrivalTsl). */
+function position(array: boolean, cloudKeyOn: boolean, radius: N): N {
+  const grown = arrivalTsl() as unknown as N;
   return FN(() => {
-    const origin = Q.attribute('iOrigin', 'vec3'), yaw = Q.attribute('iYaw', 'float'), sc = Q.attribute('iScale', 'float');
+    const full = Q.attribute('iScale', 'float'), sc = full.mul(grown), yaw = Q.attribute('iYaw', 'float');
+    const origin = Q.attribute('iOrigin', 'vec3').sub(Q.vec3(0, radius.mul(full.sub(sc)), 0));
+    const tk = Q.sin(Q.dot(Q.vec2(origin.x, origin.z) as never, Q.vec2(12.9898, 78.233))).mul(f(43758.5453)).toVar();
+    vLuck.assign(tk.sub(Q.floor(tk)));
     vLocal.assign(Q.positionLocal); vOrigin.assign(origin); vYaw.assign(yaw); vScale.assign(sc);
     if (cloudKeyOn) {
       vCloudKey.assign(Q.float(1).sub(cloudShadowAtTsl(Q.vec2(origin.x, origin.z) as never, true, origin.y as never) as unknown as never));
@@ -295,9 +304,7 @@ function colour(tA: N, tN: N, tX: N, array: boolean, tL: N | null, cut: Cut, pu:
     // whole tree drops out at its own distance instead of a 4x4 Bayer screen door.
     const hole = pu.hole,
       eyeD = T.length(T.cameraPosition.sub(vOrigin as never)) as unknown as N;
-    const tk = Q.sin(Q.dot(Q.vec2(vOrigin.x, vOrigin.z) as never, Q.vec2(12.9898, 78.233))).mul(f(43758.5453)).toVar();
-    const treeT = tk.sub(Q.floor(tk));
-    Q.If(treeT.greaterThan(Q.clamp(eyeD.sub(hole.x).div(Q.max(hole.y.sub(hole.x), f(1e-3))), 0, 1)), () => { Q.Discard(); });
+    Q.If(vLuck.greaterThan(Q.clamp(eyeD.sub(hole.x).div(Q.max(hole.y.sub(hole.x), f(1e-3))), 0, 1)), () => { Q.Discard(); });
     const o = vCam, rd = Q.normalize(vLocal.sub(o)).toVar(), R = pu.uRadius, gm = pu.uGrid.sub(1);
     // The three views around the eye direction (to the proxy centre: one triangle per tree).
     const gp = Q.clamp(hemiOctEncode(Q.normalize(o)).mul(gm), Q.vec2(0), Q.vec2(gm));
@@ -448,9 +455,9 @@ export function impostorBlendMaterial(src: THREE.ShaderMaterial, arrays?: AtlasA
     src.dispose();
     return mat as unknown as THREE.ShaderMaterial;
   }
-  mat.positionNode = position(!!arrays, ptLeaf !== null) as never;
   const tex = [Q.texture(albedo), Q.texture(bag.uNormal!.value), Q.texture(aux)] as const;
   const pu = makePackU();
+  mat.positionNode = position(!!arrays, ptLeaf !== null, pu.uRadius) as never;
   mat.userData.nearHole = pu.hole;
   mat.userData.packU = pu;
   const cut = makeCovCut(covTable, pu);

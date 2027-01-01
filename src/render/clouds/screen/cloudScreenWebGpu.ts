@@ -40,6 +40,7 @@ import { packCommon, packTrace } from '../lab/cloudLabWebGpu';
 import { GpuPassTimer } from './gpuPassTimer';
 import { CloudScreenApply } from './cloudScreenApply';
 import { CloudScreenEdge } from './cloudScreenEdge';
+import { CloudLens } from './cloudLens';
 import { makeScreenStorage, reconLayout, traceLayout, traceVolumeEntries } from './cloudScreenLayouts';
 import commonSrc from '../../../shaders/cloudlab/webgpuCommon.wgsl?raw';
 import volumeSrc from '../../../shaders/cloudlab/webgpuVolume.wgsl?raw';
@@ -115,9 +116,12 @@ export class CloudScreenWebGpu {
   private readonly reconTimer: GpuPassTimer;
   private readonly apply: CloudScreenApply;
   private readonly edge: CloudScreenEdge;
+  private readonly lens: CloudLens;
   private readonly prevViewProj = new THREE.Matrix4();
   private readonly viewProj = new THREE.Matrix4();
   private readonly invViewProj = new THREE.Matrix4();
+  private readonly fromEye = new THREE.Matrix4();
+  private readonly prevFromEye = new THREE.Matrix4();
   private readonly pos = new THREE.Vector3();
   private readonly fwd = new THREE.Vector3();
   private readonly prevPos = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
@@ -172,8 +176,9 @@ export class CloudScreenWebGpu {
     this.reconPipe = makePipe(this.device, RECON_SHADER, this.reconLayout);
     this.traceTimer = new GpuPassTimer(this.device);
     this.reconTimer = new GpuPassTimer(this.device);
-    this.apply = new CloudScreenApply(renderer, this.device);
+    this.apply = new CloudScreenApply(renderer, this.device, res.cellsTex, res.cellsSamp);
     this.edge = new CloudScreenEdge(renderer, res);
+    this.lens = new CloudLens(renderer, this.device, res, this.commonBuf, this.traceBuf);
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     this.ensureSize(Math.max(1, Math.floor(size.x)), Math.max(1, Math.floor(size.y)));
   }
@@ -228,6 +233,7 @@ export class CloudScreenWebGpu {
     this.duty.push(skip ? 0 : 1);
     if (this.duty.length > 30) this.duty.shift();
     const enc = this.device.createCommandEncoder();
+    this.lens.run(enc, this.pos);
     if (!skip) {
       const nX = this.lastReset ? this.halfW : Math.ceil((this.halfW - (this.lastFull ? 0 : this.lastBx)) / 2);
       const nY = this.lastReset || this.lastFull ? this.halfH : Math.ceil((this.halfH - this.lastBy) / 2);
@@ -274,6 +280,7 @@ export class CloudScreenWebGpu {
     this.traceTimer.dispose();
     this.reconTimer.dispose();
     this.edge.dispose();
+    this.lens.dispose();
     this.apply.dispose();
     this.commonBuf.destroy();
     this.traceBuf.destroy();
@@ -294,7 +301,10 @@ export class CloudScreenWebGpu {
     cam.getWorldPosition(this.pos);
     cam.getWorldDirection(this.fwd);
     this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    this.invViewProj.copy(this.viewProj).invert();
+    // both matrices the shaders get work in metres from this eye: far from the origin 32-bit floats cannot
+    this.fromEye.makeTranslation(this.pos);
+    this.invViewProj.multiplyMatrices(this.viewProj, this.fromEye).invert();
+    this.prevFromEye.multiplyMatrices(this.prevViewProj, this.fromEye);
     const persp = cam as THREE.PerspectiveCamera;
     this.nearM = persp.near;
     this.farM = persp.far;
@@ -333,7 +343,7 @@ export class CloudScreenWebGpu {
     this.curIdx = k & 1;
     const buf = this.screenData;
     buf.set(this.invViewProj.elements, 0);
-    buf.set(this.prevViewProj.elements, 16);
+    buf.set(this.prevFromEye.elements, 16);
     buf.set([this.eyeKm[0], this.eyeKm[1], this.eyeKm[2], 0], 32);
     buf.set([this.pos.x, this.pos.y, this.pos.z, 0], 36);
     buf.set([this.fwd.x, this.fwd.y, this.fwd.z, 0], 40);

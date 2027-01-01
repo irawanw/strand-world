@@ -139,7 +139,7 @@ export function makeSeaView(grids: [THREE.BufferGeometry, THREE.BufferGeometry])
     // True while the sea can be on screen at all. Written by step() from the
     // baked world-depth lattice; read by `benchHide` too, so the bench's
     // show/hide hook cannot re-expose an out-of-range sea for a frame.
-    seaInRange: true,
+    seaInRange: false,
     coarse: -1, // -1 forces the first assignment
     gridTris: [(grids[0]!.getIndex()!.count / 3) | 0, (grids[1]!.getIndex()!.count / 3) | 0],
     // CPU wall time of this system's own update, ~50-frame average: separates

@@ -8,24 +8,30 @@
  * steps. Its level is a plain distance band (PT_BANDS_M, +-BAND_HYST_M hysteresis),
  * crossfaded over LEVEL_FADE_S; the impostor dithers out/in over HANDOFF_FADE_S
  * under a claimed / released mesh; out-of-frustum claims draw no mesh.
- * Inputs: oakSites records (stride 6: x, y, z, yaw, scale, -), the field impostor
- *   id API (PtFieldApi), the camera position/frustum each frame.
+ * Inputs: the planted trees (PtSites, stride 6: x, y, z, yaw, scale, -), the far pictures'
+ *   keeps by the same id (PtFieldApi), the camera position/frustum each frame.
  * Outputs: slot levels + per-instance fade codes written into the stand's buckets.
  * Invariants: a released or disposed claim always restores its impostor keep to 1;
  *   the visible buckets never hold more than their capacity.
  * How to change safely: knob values live in config/vegAa.ts; keep the near hole
  *   ([meshR - 11, meshR - 4]) inside the active claim radius or trees go missing. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
+import type { PlantMesh } from './plantMesh';
 import { VEG_AA_V1, type VegAaTuning } from '../../config/vegAa';
 import { advanceLod, initialLod, lodWeights, type LodState } from '../../lod/decider';
 import { OAK_PIXEL_RULE } from '../../lod/pixelRule';
 
-/** The field impostor's pool surface (imp.userData from mountFieldImpostor). */
-export interface PtFieldApi {
-  nearest(x: number, z: number, count: number, exclude: Set<number>, maxR: number,
-    take?: (id: number) => boolean): Array<{ id: number; d: number }>;
-  record(id: number): Float32Array;
-  setKeep(id: number, keep: number): void;
+/** The far pictures' side: a claimed tree hides its picture (same id). */
+export interface PtFieldApi { setKeep(id: number, keep: number): void }
+
+/** The planted trees (render/scatter/forestField.ts): stride 6 by id, which may come and go. */
+export interface PtSites {
+  readonly records: Float32Array;
+  /** goes up whenever trees came or went */
+  readonly version: number;
+  /** ids within r metres (ground distance), appended to out */
+  near(x: number, z: number, r: number, out: number[]): void;
 }
 
 interface PoolSlot {
@@ -46,7 +52,6 @@ interface PoolSlot {
   lvFade: number;
   /** inside NEAR_SHADOW_M at the last advance (the shadow-only bucket's set) */
   nearSh?: boolean;
-  impId: number;
   /** PT.10L hand-off: 0..1 progress of the impostor fade (1 = impostor fully
    * hidden while claimed / fully shown again while leaving). */
   fade: number;
@@ -96,7 +101,7 @@ export interface PtShadeFit {
  * forest, so pictures stood at 10-20 m and popped to mesh as you walked up. */
 /** ?ptMeshM=<m> (DIAGNOSTIC): override the computed on-screen mesh radius; 0 =
  * impostor-only, for the mesh-vs-impostor pose check (the near hole follows it). */
-const MESH_URL = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('ptMeshM');
+const MESH_URL = typeof location === 'undefined' ? null : new URLSearchParams(pageSearch()).get('ptMeshM');
 /** FLY CP12-C: on-screen crown pixels -> mesh/impostor switch radius.
  * focalPx = bufferH / (2 tan(vfov/2)); a crown of crownHM metres is meshMinPx tall
  * at crownHM * focalPx / meshMinPx metres. Clamped to [minM, maxM]. */
@@ -120,7 +125,7 @@ export function meshRadiusForView(fovDeg: number, bufferH: number,
 const PT_BANDS_M: readonly [number, number] = [15, 35];
 /** ?ptLv=0|1|2 (DIAGNOSTIC, user 12-17 LOD shading check): every claimed tree at
  * this one level, so the same view can be shot at L0, L1 and L2. */
-const LV_URL = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('ptLv');
+const LV_URL = typeof location === 'undefined' ? null : new URLSearchParams(pageSearch()).get('ptLv');
 const FORCE_LV = LV_URL !== null && ['0', '1', '2'].includes(LV_URL) ? Number(LV_URL) : null;
 const BAND_HYST_M = 2;
 /** FLY CP12-C: the field impostor's near hole (impostorBlendTsl) is
@@ -140,7 +145,6 @@ export const POOL_SLOTS = CAP_L0 + CAP_L1 + CAP_L2;
  * march impostors (mesh<->impostor fragment trade conserves); kept at the
  * L2 band edge by the min() below - the cap constant documents the knob. */
 const POOL_RING_CAP_M = 374;
-const CELL_M = 32;
 
 /** Claim manager over the oakSites records: nearest sites within the L2 ring are
  * mesh trees; everything past the budget stays impostor. Membership refreshes only
@@ -148,47 +152,40 @@ const CELL_M = 32;
 export class PtPool {
   private api: PtFieldApi | null = null;
   private readonly slots = new Map<number, PoolSlot>();
-  private readonly cells = new Map<string, number[]>();
   private lastX = Infinity;
   private lastZ = Infinity;
+  private seen = -1;
+  private readonly sites: Float32Array;
   private bands: ReadonlyArray<{ startM: number; endM: number }>;
   private baseRadiusM: number;
   private effRadiusM: number;
   constructor(bands: ReadonlyArray<{ startM: number; endM: number }>,
-    private readonly sites: Float32Array,
+    private readonly planted: PtSites,
     private readonly caps: readonly [number, number, number] = [CAP_L0, CAP_L1, CAP_L2],
     private readonly capacity = Infinity,
     private readonly nearShadowM = NEAR_SHADOW_M,
     radiusM = 55,
-    /** the sites this pool may claim (one pool per species over the shared records) */
-    owns?: (site: number) => boolean) {
+    /** the sites this pool may claim (one pool per species over the shared trees) */
+    private readonly owns?: (site: number) => boolean) {
     this.bands = bands;
     this.baseRadiusM = Math.max(0, radiusM);
     this.effRadiusM = this.baseRadiusM;
-    const n = sites.length / 6;
-    for (let i = 0; i < n; i++) {
-      if (owns && !owns(i)) continue;
-      const key = `${Math.floor(sites[i * 6]! / CELL_M)},${Math.floor(sites[i * 6 + 2]! / CELL_M)}`;
-      const cell = this.cells.get(key);
-      if (cell) cell.push(i); else this.cells.set(key, [i]);
-    }
+    this.sites = planted.records;
   }
 
   setApi(api: PtFieldApi | null): void {
-    if (this.api && !api) for (const s of this.slots.values()) if (s.impId >= 0) this.api.setKeep(s.impId, 1);
+    if (this.api && !api) for (const id of this.slots.keys()) this.api.setKeep(id, 1);
     this.api = api;
-    // PT.10L: slots claimed before the field existed (the boot claim) never found
-    // their impostor, so it drew INSIDE the mesh tree until the slot was released.
-    if (api) for (const s of this.slots.values()) if (s.impId < 0) {
-      const near = api.nearest(s.x, s.z, 1, new Set(), 2.5);
-      if (near.length) { s.impId = near[0]!.id; api.setKeep(s.impId, s.leaving ? s.fade : -1); if (!s.leaving) s.fade = 1; }
-    }
+    // trees claimed before the pictures existed (the boot claim) hide theirs now
+    if (api) for (const s of this.slots.values()) { api.setKeep(s.site, s.leaving ? s.fade : -1); if (!s.leaving) s.fade = 1; }
     this.lastX = Infinity;
   }
 
-  releaseAll(): void {
-    if (this.api) for (const s of this.slots.values()) if (s.impId >= 0) this.api.setKeep(s.impId, 1);
-    this.slots.clear();
+  releaseAll(): void { this.drop(0, Infinity); }
+
+  /** Let go at once of the claims on ids from..to: those trees are going (their ids will be reused). */
+  drop(from: number, to: number): void {
+    for (const id of this.slots.keys()) if (id >= from && id < to) { this.api?.setKeep(id, 1); this.slots.delete(id); }
   }
 
   /** FLY CP12-C: recompute the base mesh radius on resize/fov/config change only. */
@@ -247,19 +244,17 @@ export class PtPool {
 
   /** Claim/release by camera proximity. True when membership changed. */
   refresh(camPos: THREE.Vector3): boolean {
-    if (Math.hypot(camPos.x - this.lastX, camPos.z - this.lastZ) <= 3) return false;
+    if (this.seen === this.planted.version && Math.hypot(camPos.x - this.lastX, camPos.z - this.lastZ) <= 3) return false;
+    this.seen = this.planted.version;
     this.lastX = camPos.x; this.lastZ = camPos.z;
     const ring = Math.min(Math.max(this.baseRadiusM, this.effRadiusM) * RELEASE_SLACK, POOL_RING_CAP_M);
     const cand: Array<{ id: number; d: number }> = [];
-    const ix0 = Math.floor((camPos.x - ring) / CELL_M), ix1 = Math.floor((camPos.x + ring) / CELL_M);
-    const iz0 = Math.floor((camPos.z - ring) / CELL_M), iz1 = Math.floor((camPos.z + ring) / CELL_M);
-    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
-      const cell = this.cells.get(`${ix},${iz}`);
-      if (!cell) continue;
-      for (const id of cell) {
-        const d = this.siteDist(id, camPos);
-        if (d <= ring) cand.push({ id, d });
-      }
+    const ids: number[] = [];
+    this.planted.near(camPos.x, camPos.z, ring, ids);
+    for (const id of ids) {
+      if (this.owns && !this.owns(id)) continue;
+      const d = this.siteDist(id, camPos);
+      if (d <= ring) cand.push({ id, d });
     }
     cand.sort((a, b) => a.d - b.d);
     this.applyClaimCap(cand);
@@ -282,15 +277,10 @@ export class PtPool {
       if (this.slots.has(id)) continue;
       if (this.slots.size >= this.capacity) break;
       const o = id * 6;
-      let impId = -1;
-      if (this.api) {
-        const near = this.api.nearest(this.sites[o]!, this.sites[o + 2]!, 1, new Set(), 2.5);
-        if (near.length) impId = near[0]!.id; // keep animates 1 -> hidden in fadeStep
-      }
       this.slots.set(id, {
         site: id, x: this.sites[o]!, z: this.sites[o + 2]!, baseY: this.sites[o + 1]! - 0.05,
         yaw: this.sites[o + 3]!, scale: this.sites[o + 4]!,
-        state: initialLod(LEVELS - 1), level: -1, d: this.siteDist(id, camPos), impId,
+        state: initialLod(LEVELS - 1), level: -1, d: this.siteDist(id, camPos),
         fade: 0, leaving: false, prevLevel: -1, lvFade: 1
       });
       changed = true;
@@ -386,19 +376,19 @@ export class PtPool {
       if (s.fade >= 1 && !s.leaving) continue;
       s.fade = Math.min(1, s.fade + step);
       if (s.leaving) {
-        if (s.impId >= 0) this.api?.setKeep(s.impId, s.fade >= 1 ? 1 : s.fade);
+        this.api?.setKeep(id, s.fade >= 1 ? 1 : s.fade);
         if (s.fade >= 1) { this.slots.delete(id); removed = true; }
-      } else if (s.impId >= 0) this.api?.setKeep(s.impId, s.fade >= 1 ? -1 : 1 - s.fade);
+      } else this.api?.setKeep(id, s.fade >= 1 ? -1 : 1 - s.fade);
     }
     return removed;
   }
 
   /** PT.10L: EVERY claimed tree within maxD, whatever its visible level or view
    * state, so cascade 0's shade never changes shape on a level swap; returns count. */
-  writeShadowOnly(b: { wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh }, maxD: number,
+  writeShadowOnly(b: { wood: PlantMesh; leaf: PlantMesh }, maxD: number,
     take?: (site: number) => boolean, k0 = 0): number {
     let k = k0;
-    const cap = b.wood.instanceMatrix.count;
+    const cap = b.wood.capacity;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
     for (const s of this.slots.values()) {
       if (k >= cap || (s.d > maxD && s.nearSh !== true) || (take && !take(s.site))) continue;
@@ -416,13 +406,11 @@ export class PtPool {
 
   /** Write claimed members of bucket lv starting at k; returns the next free slot.
    *  `take` (oak variants, user 12-29): only the sites this bucket set draws. */
-  writeInto(buckets: { wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh }[], lv: number, k0: number,
+  writeInto(buckets: { wood: PlantMesh; leaf: PlantMesh }[], lv: number, k0: number,
     take?: (site: number) => boolean): number {
     let k = k0;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    const b = buckets[lv]!, cap = b.wood.instanceMatrix.count;
-    const fw = b.wood.geometry.getAttribute('iFade') as THREE.InstancedBufferAttribute | undefined;
-    const fl = b.leaf.geometry.getAttribute('iFade') as THREE.InstancedBufferAttribute | undefined;
+    const b = buckets[lv]!, cap = b.wood.capacity;
     for (const s of this.slots.values()) {
       const inNew = s.level === lv, inOld = s.prevLevel === lv && s.lvFade < 1;
       if ((!inNew && !inOld) || k >= cap || (take && !take(s.site))) continue;
@@ -435,11 +423,9 @@ export class PtPool {
       b.leaf.setMatrixAt(k, m4);
       // iFade code (levelFadeMask): [0,1] = dithering IN, 2+[0,1] = dithering OUT
       const f = inNew ? (s.prevLevel >= 0 ? s.lvFade : 1) : 2 + s.lvFade;
-      fw?.setX(k, f); fl?.setX(k, f);
+      b.wood.setFadeAt(k, f); b.leaf.setFadeAt(k, f);
       k++;
     }
-    if (fw) fw.needsUpdate = true;
-    if (fl) fl.needsUpdate = true;
     return k;
   }
 }

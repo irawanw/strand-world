@@ -37,8 +37,6 @@
 
 #define N_TEX 256.0 // the cascade texture edge: what one lod step means in metres
 // The frame-1 placeholder depth and the off-world value: open ocean, metres.
-// Same number as world/depth/depthField.ts DEEP_M (the CPU twin's outside rule).
-const float DEEP_M = 40.0;
 
 uniform sampler2D uDisp0;
 uniform sampler2D uDisp1;
@@ -54,7 +52,7 @@ uniform float uDepthExtent;
 
 // Metres of water over the bed at world xz. The fine window is a square that follows
 // the camera, so its uv is an affine map of world XZ; beyond it the coarse whole-world
-// map answers (it is centred on the world origin and never moves). Both are
+// map answers (it repeats, and always holds the square round the player: core/wrap.ts). Both are
 // LINEAR + ClampToEdge, and they are baked from the SAME height field, so the fade band
 // is a resolution change, not a value change.
 float depthSample(vec2 xz) {
@@ -62,14 +60,7 @@ float depthSample(vec2 xz) {
   float coarse = texture2D(uWorldDepthTex, xz / uWorldDepthExtent + 0.5).r;
   float w = smoothstep(0.5, 0.42, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
   float d = mix(coarse, texture2D(uDepthTex, uv).r, w);
-  // past the MESHED world square there is no bed, and both
-  // lattices are ClampToEdge - the last column/row of texels (a DEM shoulder) then
-  // repeats forever, cascadeDamp reads "land", and the sea is drawn dead-flat over
-  // the void: the hill_ocean "lens" (a calm ellipse with a hard glint whose rim
-  // slides with the camera, because the fine window follows it). Past the edge the
-  // sea is open ocean, the same value the frame-1 placeholder texel carries.
-  float offWorld = max(abs(xz.x), abs(xz.y)) - 0.5 * uWorldDepthExtent;
-  return mix(d, DEEP_M, smoothstep(0.0, 300.0, offWorld));
+  return d;
 }
 
 // FFT cascade weights by water depth (OceanSurface.js): long swell is replaced by

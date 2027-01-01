@@ -48,8 +48,9 @@ export function edgeBlendFor(node: LodNode, index: ReadonlySet<string>): EdgeBle
     // that is never in the index, so the +1 silently never fired on borders
     // whose coarse neighbour sat at an odd cell - which is why the ring crease
     // survived the whole rim-blend rewrite.
-    if (node.level > 0 && index.has(`${node.level - 1}/${Math.floor(nx / 2)}/${Math.floor(nz / 2)}`))
-      return 1;
+    // The largest squares are centred on the lattice, so their indices are halves.
+    const up = node.level === 1 ? (i: number): number => Math.floor((i + 1) / 2) - 0.5 : (i: number): number => Math.floor(i / 2);
+    if (node.level > 0 && index.has(`${node.level - 1}/${up(nx)}/${up(nz)}`)) return 1;
     return -1; // finer neighbour, or nothing drawn there (world border)
   };
   return [edge(-1, 0), edge(1, 0), edge(0, -1), edge(0, 1)];

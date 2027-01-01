@@ -14,22 +14,21 @@
 import type * as THREE from 'three';
 import { createMeshLOD, createTree, generateMaps, isCard, planTreeLODs, rules } from 'threejs-tree-gen';
 import { setCheap } from '../veg/pt/treegenCheap/surfaces.js';
-import { decodeDem } from '../world/dem/demMap';
+import type { DemMap } from '../world/dem/demMap';
+import { withGround } from './demChannel';
 import { createHeightField } from '../world/height/createField';
-import { bakeSlopeNormals } from '../world/height/slopeNormals';
 import { MaterialFields } from '../world/materials/fields';
-import { oakSites } from '../world/scatter/oakSites';
-import { seatOnSlope } from '../world/scatter/slopeSeat';
 import { WATER_V1 } from '../config/water';
 import { FOREST_WALK_LAB } from '../config/forestWalkLab';
-import { OAK_WOODLAND_LAYER } from '../config/habitat/compositions/oakWoodland';
-import { CANOPY_KEEP, LONE_TREE, WOOD_RULE, WOOD_TYPES } from '../config/habitat/woodMix';
-import { decodeWoodMap, pickTree, woodAt, type WoodSample } from '../world/scatter/woodMap';
-import { GROUND_SPECIES } from '../config/habitat/compositions/groundCover';
+import { seatOnSlope } from '../world/scatter/slopeSeat';
+import type { WoodMap } from '../world/scatter/woodMap';
+import { readWoodMap, treeBlock, type TreeBlockAsk } from './treeBlockJob';
+import { habitatNamed, type HabitatName } from '../config/habitat/regions';
+import { bandHeight } from '../world/earth/climate';
 import { GRASS_TUFT_SPEC, MEADOW_PATCH_SPEC, tuftPresetIndex } from '../config/habitat/compositions/grassTuft';
 import { grassDensityAt } from '../world/scatter/grassPatch';
 import type { BeachProbe } from '../world/shoreSetback';
-import { reliefPlantCpu, reliefSeatCpu } from '../world/groundRelief';
+import { reliefPlantCpu } from '../world/groundRelief';
 
 /** GROUND-V2: one CPU beach probe shared by oakSites and groundSites (both worker
  * sites); the heights come from the same field the terrain is built on. */
@@ -40,12 +39,15 @@ const BEACH_PROBE: BeachProbe = {
 };
 import { fieldRecordAt } from '../world/habitat/fieldRecord';
 import { groundSites } from '../world/scatter/groundSites';
+import { farmSites } from '../world/farmPlots';
 import { MEADOW_SLOPE_V1 } from '../config/habitat/compositions/meadowSlope';
+import type { HabitatLayer } from '../world/habitat/composition';
 import type { TrailShape } from '../world/habitat/trail';
 import type { PtWireGeo, PtWireMap, PtWireMaps } from '../veg/pt/ptBuild';
 import type { PtRecipe } from '../veg/pt/ptRecipe';
 import { hash3 } from '../world/noise/hashNoise';
 import { branchWind } from '../veg/pt/branchWind';
+import { growPlume } from '../veg/pt/plumeGrass';
 import { paintFlowerPanels } from '../veg/pt/flowerPanels';
 
 type Arr = Float32Array | Uint16Array | Uint32Array;
@@ -59,6 +61,9 @@ function wireGeo(geo: THREE.BufferGeometry): PtWireGeo {
   const idx = geo.index?.array as Arr | undefined;
   return { attrs, index: idx ? (idx.slice() as Uint16Array | Uint32Array) : null };
 }
+
+/** Grid factor that leaves a bush's twigs three-sided (createMeshLOD's floor). */
+const SKELETON = 0.01;
 
 /** Scale each leaf card's vertices about the card centroid (uniform verts per leaf). */
 function growLeafCards(geo: THREE.BufferGeometry, leaves: number, f: number): void {
@@ -132,99 +137,38 @@ function wireMaps(recipe: Record<string, unknown>): PtWireMaps {
   };
 }
 
-/** PT.8a oakSites job: habitat oak sites for the DEM extent (PT.8c2), computed
- * off the main thread (heightfield + splat fields + trail/rock indices rebuilt
- * from plain inputs). */
-/** Boot split: this worker's band (records + height field) kept for the oakSeat job. */
-let oakBand: { height: ReturnType<typeof createHeightField>; records: Float32Array } | null = null;
-const OAK_STEP_M = 5.5;
-
-/** The site rule of the real habitat: the surveyed wood map, or the height rule where there is none. */
-function woodRule(bytes: ArrayBuffer | null, spanM: number, seed: number): NonNullable<Parameters<typeof oakSites>[3]['wood']> {
-  const map = bytes ? decodeWoodMap(bytes, spanM) : null, s: WoodSample = { cover: 0, type: 0 };
-  const top = WOOD_RULE.heightM[WOOD_RULE.heightM.length - 1]!;
-  const read = (x: number, z: number, y: number): WoodSample => woodAt(map, WOOD_RULE, x, z, y - WATER_V1.seaLevelM, seed, s);
-  return {
-    cover: (x, z, y) => Math.max(read(x, z, y).cover, y < top ? LONE_TREE / CANOPY_KEEP : 0),
-    species: (x, z, y, ix, iz) => pickTree(WOOD_TYPES, read(x, z, y).type, x, z, seed, ix, iz)
-  };
+/** Height and material fields over the present ground window, shared by the plant and tree jobs. */
+let groundCtx: { seed: number; height: ReturnType<typeof createHeightField>; fields: MaterialFields } | null = null;
+let woodMap: WoodMap | null = null;
+function groundFor(seed: number, dem: DemMap | null): NonNullable<typeof groundCtx> {
+  if (groundCtx?.seed === seed) return groundCtx;
+  const height = createHeightField(seed, dem);
+  return groundCtx = { seed, height, fields: new MaterialFields(seed, height) };
 }
 
-function oakSitesJob(d: { seed: number; demBytes: ArrayBuffer | null; woodBytes?: ArrayBuffer | null; trailShape: TrailShape | null;
-  extent: readonly [number, number, number, number]; band?: readonly [number, number]; slope?: boolean }): void {
+/** A square of forest (workers/treeBlockJob.ts); the surveyed wood map comes once, before. */
+function treeBlockReply(d: TreeBlockAsk & { id: number }, dem: DemMap | null): void {
+  const t0 = performance.now(), post = (m: object, move: Transferable[] = []): void => (self as unknown as Worker).postMessage(m, move);
+  try {
+    const block = treeBlock(d, { ...groundFor(d.seed, dem), dem, wood: woodMap }, BEACH_PROBE);
+    post({ kind: 'treeBlock-result', id: d.id, block, at: dem?.at ?? null, ms: performance.now() - t0 },
+      [block.records.buffer as ArrayBuffer, block.layer.buffer as ArrayBuffer, block.starts.buffer as ArrayBuffer]);
+  } catch (err) { post({ kind: 'treeBlock-result', id: d.id, error: String((err as Error)?.stack ?? err) }); }
+}
+
+/** A layer whose heights are metres above the sea, in the band heights of this ground window. */
+function realHeights(layer: HabitatLayer, dem: DemMap | null): HabitatLayer {
+  const [a, b, c, d] = layer.bands.heightM ?? [0, 0, 0, 0], base = dem?.header.baseM ?? 0, k = dem?.land?.bandScale ?? 1;
+  const at = (m: number): number => bandHeight(m - base, k);
+  return { ...layer, bands: { ...layer.bands, heightM: [at(a), at(b), at(c), at(d)] } };
+}
+
+function groundSitesJob(d: { id: number; species: number; habitat?: HabitatName; seed: number;
+  trailShape: TrailShape | null; tuftKind?: 'tuft' | 'patch'; baseR?: number;
+  extent: readonly [number, number, number, number] }, dem: DemMap | null): void {
   const t0 = performance.now();
   try {
-    const height = createHeightField(d.seed, d.demBytes ? decodeDem(d.demBytes) : null);
-    // band [b, n]: candidate rows split into n contiguous row ranges (row order kept).
-    const nRows = Math.ceil((d.extent[3] - d.extent[1]) / OAK_STEP_M) + 1;
-    const rows = d.band ? [Math.floor(d.band[0] * nRows / d.band[1]), Math.floor((d.band[0] + 1) * nRows / d.band[1])] as const
-      : undefined;
-    const fields = new MaterialFields(d.seed, height);
-    // Rock index generation over the whole disc blew the 1.5 s budget in the probe
-    // (lazy cell generation ~23 s); the rock co-location rule is inert until a
-    // cheaper index exists (null member = "unknown", by design). See report_PT PT.8a.
-    const records = oakSites(height, fields, { trail: d.trailShape, rock: null }, {
-      seed: d.seed, extent: d.extent, stepM: OAK_STEP_M, patchScaleM: 60, ...(rows ? { rows } : {}),
-      layer: OAK_WOODLAND_LAYER, frame: { sunFacingRad: MEADOW_SLOPE_V1.sunFacingRad },
-      seaLevelM: WATER_V1.seaLevelM, shoreSetbackM: FOREST_WALK_LAB.trees.shoreSetbackM,
-      shoreProbe: BEACH_PROBE,
-      wood: woodRule(d.woodBytes ?? null, d.extent[2] - d.extent[0], d.seed),
-      keepMax: CANOPY_KEEP, trailCoreM: 1.2, rockCoreM: 6.5, latticeM: 50, eco: FOREST_WALK_LAB.trees.ecology,
-      // PT.8h: habitat density only - draw-time camera thinning lives in
-      // fieldForestSetup's cell repack, not in generation. keepMax 0.5 is the
-      // planner's GLOBAL uniform fallback: full density measured 1.91M sites
-      // in 5.1 s (over the ~5 s worker guidance); 0.5x = 954k in 3.3 s.
-    });
-    // User 12-28 relief: a bole never floats (sunk into a bump, see reliefSeatCpu).
-    for (let i = 0; i < records.length; i += 6) {
-      records[i + 1]! += reliefSeatCpu(records[i]!, records[i + 2]!, records[i + 1]!, WATER_V1.seaLevelM);
-    }
-    // CP7 B2: also bake the 1024^2 far-tree terrain normal field in this worker
-    // (same height field + DEM window as the sites), keeping the boot thread free.
-    const slope = d.slope === false ? null : bakeSlopeNormals((x, z) => height.heightAt(x, z),
-      d.extent[0], d.extent[1], d.extent[2], d.extent[3], 1024);
-    // a banded worker keeps its records for the seat pass and replies with a copy
-    const reply = d.band ? records.slice() : records;
-    if (d.band) oakBand = { height, records };
-    (self as unknown as Worker).postMessage(
-      { kind: 'oakSites-result', records: reply.buffer, count: reply.length / 6, ms: performance.now() - t0,
-        normals: slope?.data.buffer, slopeMs: slope?.ms ?? 0, slopeN: slope?.n ?? 1024 },
-      [reply.buffer as ArrayBuffer, ...(slope ? [slope.data.buffer as ArrayBuffer] : [])]);
-  } catch (err) {
-    (self as unknown as Worker).postMessage({ kind: 'oakSites-result', error: String((err as Error)?.stack ?? err) });
-  }
-}
-
-/** Boot split: K4 slope seat of this worker's oak band (fieldForestSetup's exact
- * seatOnSlope call: radius = baseR x treeScale (= r) x record scale, same heightAt),
- * so the main thread no longer seats ~950k sites (11.5 s on the 3060). */
-function oakSeatJob(d: { r: number }): void {
-  try {
-    if (!oakBand) throw new Error('oakSeat before oakSites');
-    const { height, records } = oakBand;
-    oakBand = null;
-    seatOnSlope(records, 6, (i) => d.r * records[i * 6 + 4]!, (x, z) => height.heightAt(x, z));
-    (self as unknown as Worker).postMessage({ kind: 'oakSeat-result', records: records.buffer }, [records.buffer as ArrayBuffer]);
-  } catch (err) {
-    (self as unknown as Worker).postMessage({ kind: 'oakSeat-result', error: String((err as Error)?.stack ?? err) });
-  }
-}
-
-/** PT.10b ground-fill streaming context: the height field + splat fields are
- * built ONCE per seed (tiles arrive many times) and reused, unlike oakSitesJob
- * which is a one-shot. `trailShape` is a plain object, refreshed per request. */
-let groundCtx: { seed: number; height: ReturnType<typeof createHeightField>;
-  fields: MaterialFields } | null = null;
-
-function groundSitesJob(d: { id: number; species: number; seed: number;
-  demBytes: ArrayBuffer | null; trailShape: TrailShape | null; tuftKind?: 'tuft' | 'patch'; baseR?: number;
-  extent: readonly [number, number, number, number] }): void {
-  const t0 = performance.now();
-  try {
-    if (groundCtx === null || groundCtx.seed !== d.seed) {
-      const height = createHeightField(d.seed, d.demBytes ? decodeDem(d.demBytes) : null);
-      groundCtx = { seed: d.seed, height, fields: new MaterialFields(d.seed, height) };
-    }
+    const { height, fields } = groundFor(d.seed, dem);
     const index = { trail: d.trailShape, rock: null };
     const shared = {
       seed: d.seed, extent: d.extent, frame: { sunFacingRad: MEADOW_SLOPE_V1.sunFacingRad },
@@ -237,8 +181,8 @@ function groundSitesJob(d: { id: number; species: number; seed: number;
       // PT.11 levels 1+2 sites: the blade field's own density is the survival rule
       // (scoreMod), the layer is wide open and there is no patch mask.
       const spec = d.tuftKind === 'tuft' ? GRASS_TUFT_SPEC : MEADOW_PATCH_SPEC;
-      const probe = { height: groundCtx.height, fields: groundCtx.fields, seaLevelM: WATER_V1.seaLevelM };
-      records = groundSites(groundCtx.height, groundCtx.fields, index, {
+      const probe = { height: height, fields: fields, seaLevelM: WATER_V1.seaLevelM };
+      records = groundSites(height, fields, index, {
         ...shared, purpose: spec.purpose, spacingM: spec.spacingM, jitter: spec.jitter,
         patchScaleM: spec.patchScaleM, layer: spec.layer, keepMax: spec.keepMax,
         latticeM: spec.latticeM, keepFloor: 0, patchFloor: 1,
@@ -246,19 +190,20 @@ function groundSitesJob(d: { id: number; species: number; seed: number;
       });
       // variant = the TreeGen preset index by wetness (the render fields split on it)
       for (let i = 0; i < records.length; i += 6) {
-        const r = fieldRecordAt(groundCtx.height, groundCtx.fields, index, records[i]!, records[i + 2]!);
+        const r = fieldRecordAt(height, fields, index, records[i]!, records[i + 2]!);
         records[i + 5] = tuftPresetIndex(r.moisture, r.dryness);
       }
     } else {
-      const spec = GROUND_SPECIES[d.species]!;
+      const spec = habitatNamed(d.habitat ?? 'scotland').plants[d.species]!;
+      const layer = spec.realHeight ? realHeights(spec.layer, dem) : spec.layer;
       // PT.10d: the row owns its grouping (patchScaleM), absolute density
       // (keepMax) and jitter, so the meadow mix is data, not worker constants.
-      records = groundSites(groundCtx.height, groundCtx.fields, index, {
+      records = spec.farm ? farmSites(height, { ...spec.farm, extent: d.extent }) : groundSites(height, fields, index, {
         ...shared, purpose: spec.arm, spacingM: spec.spacingM, jitter: spec.jitter,
-        patchScaleM: spec.patchScaleM, layer: spec.layer,
+        patchScaleM: spec.patchScaleM, layer,
         keepMax: spec.keepMax, latticeM: spec.latticeM,
         // PT.10e: the layer's straggler rate is a keep FLOOR (a few singles away from drifts)
-        keepFloor: spec.layer.stragglerRate,
+        keepFloor: spec.layer.stragglerRate, floorInHabitat: spec.realHeight,
         // PT.10g: hard patch mask (no 25% floor) + group-centre clump expansion
         patchFloor: 0, patchCut: spec.layer.patchCover,
         clumpPlants: spec.layer.clumpPlants, clumpSigmaM: spec.layer.clumpSigmaM,
@@ -271,10 +216,10 @@ function groundSitesJob(d: { id: number; species: number; seed: number;
       records[i + 1]! += reliefPlantCpu(records[i]!, records[i + 2]!, records[i + 1]!, WATER_V1.seaLevelM);
     }
     // K4 slope seat here, not on the main thread (12-31: a new ring cost ~110 ms in play)
-    const baseR = d.baseR ?? 0, hf = groundCtx.height;
+    const baseR = d.baseR ?? 0, hf = height;
     if (baseR > 0) seatOnSlope(records, 6, (i) => baseR * records[i * 6 + 4]!, (x, z) => hf.heightAt(x, z));
     (self as unknown as Worker).postMessage(
-      { kind: 'groundSites-result', id: d.id, records: records.buffer, count: records.length / 6,
+      { kind: 'groundSites-result', id: d.id, records: records.buffer, count: records.length / 6, at: dem?.at,
         ms: performance.now() - t0 }, [records.buffer as ArrayBuffer]);
   } catch (err) {
     (self as unknown as Worker).postMessage(
@@ -282,13 +227,20 @@ function groundSitesJob(d: { id: number; species: number; seed: number;
   }
 }
 
-self.onmessage = async (e: MessageEvent) => {
-  const kind = (e.data as { kind?: string }).kind;
-  if (kind === 'oakSites') { oakSitesJob(e.data); return; }
-  if (kind === 'oakSeat') { oakSeatJob(e.data); return; }
-  if (kind === 'groundSites') { groundSitesJob(e.data); return; }
-  const { recipe } = e.data as { recipe: PtRecipe };
+self.onmessage = withGround((data, dem) => { void answer(data, dem); }, () => { groundCtx = null; });
+
+async function answer(data: unknown, dem: DemMap | null): Promise<void> {
+  const kind = (data as { kind?: string }).kind;
+  if (kind === 'woodMap') { woodMap = readWoodMap((data as { wood: ArrayBuffer }).wood); return; }
+  if (kind === 'treeBlock') { treeBlockReply(data as never, dem); return; }
+  if (kind === 'groundSites') { groundSitesJob(data as never, dem); return; }
+  const { recipe } = data as { recipe: PtRecipe };
   const t0 = performance.now();
+  if (recipe.plume) {
+    const ms = { grow: 0, lods: 0, maps: 0 };
+    (self as unknown as Worker).postMessage({ ...growPlume(recipe.plume, recipe.heightM, recipe.seed), factors: [1, 1], ms });
+    return;
+  }
   try {
     const gen = { species: recipe.species, seed: recipe.seed, height: recipe.heightM, detail: recipe.detail,
       // user 12-18: per-recipe leaf overrides (the oak's smaller, denser leaves)
@@ -329,6 +281,7 @@ self.onmessage = async (e: MessageEvent) => {
       cheapRealL1 = true;
     }
     setCheap(0); // maps (and any later grow) run at the original resolutions
+    if (recipe.lightL2 && groups.length > 2) groups[2]!.children[0]!.geometry = createMeshLOD(tree, SKELETON).children[0]!.geometry;
     // user 12-17 "LOD bush very different": a woody ground plant's L2 kept ~1 leaf
     // in 5 grown ~2.3x (TreeGen keep^-0.43 + growLeafCards) - giant leaves, another
     // plant; and the tris budget makes L2 most of the meshed bushes. L2 now wears
@@ -386,4 +339,4 @@ self.onmessage = async (e: MessageEvent) => {
     setCheap(0);
     (self as unknown as Worker).postMessage({ error: String((err as Error)?.stack ?? err) });
   }
-};
+}

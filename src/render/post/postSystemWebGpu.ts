@@ -14,6 +14,7 @@ import type { WebGPURenderer } from 'three/webgpu';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { float, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
+import { wetScene } from './lensWater';
 import { REAL_V1 } from '../../config/realism';
 import { postU, bloomKnee, bloomSafe, compositeColor } from './postTsl';
 
@@ -189,14 +190,9 @@ export class PostSystemWebGpu {
       const target = this.levels[i - 1]!;
       this.passes.push({ target, material: passMaterial(upRgb, src, texel, true) });
     }
-    const bloom = texture(this.levels[0]!.texture);
-    const scene = texture(this.scene.texture);
     const compositeMat = new MeshBasicNodeMaterial({ depthTest: false, depthWrite: false, fog: false });
-    const sceneTex = scene as unknown as TexNode;
-    const bloomTex = bloom as unknown as TexNode;
-    const coord = vec2(uv().x, float(1).sub(uv().y));
-    compositeMat.colorNode = vec4(compositeColor(
-      sceneTex.sample(coord).rgb, bloomTex.sample(coord).rgb), float(1));
+    const seen = wetScene(this.scene.texture, this.levels[0]!.texture, w / Math.max(1, h));
+    compositeMat.colorNode = vec4(compositeColor(seen.scene, seen.bloom), float(1));
     this.compositeMat = compositeMat;
   }
 

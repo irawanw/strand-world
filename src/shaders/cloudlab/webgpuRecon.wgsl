@@ -7,7 +7,7 @@
 // Each history texel carries its accumulated sample count n (rgba32float.z);
 // the traced-pixel blend is max(1/(n+1), ACCUM_ALPHA) so a texel converges
 // fast and never smears. History is rejected on rayLim class or >10 % depth
-// mismatch, and geometry nearer than 2 km is never accumulated. Wind
+// mismatch (unless the cloud itself hides the land, veil()), and geometry nearer than 2 km is never accumulated. Wind
 // reprojection is OFF (smears a still camera).
 // Inputs: uScreen (0: Screen); sceneDepth (1, multisampled); curCol/zCur
 // (2,3: this frame's traced colour and cloud depth km); prevCol/prevZ (4,5:
@@ -98,13 +98,42 @@ fn nbStats(base: vec2i, lim: vec2i) -> NbStats {
   return NbStats(m, sd, zmin, zmax, zsum / 9.0);
 }
 
+// The same over a checkerboard frame (mode 3): the traced texels round px under one Gaussian, so a traced texel
+// and the untraced one beside it see the same cloud. Any difference between the two draws combs along the edges.
+fn nbChecker(px: vec2i, on: bool, lim: vec2i) -> NbStats {
+  var s = vec4f(0.0);
+  var s2 = vec4f(0.0);
+  var zmin = 1e9;
+  var zmax = -1e9;
+  var zsum = 0.0;
+  var n = 0.0;
+  for (var j = -2; j <= 2; j += 1) {
+    for (var i = -2; i <= 2; i += 1) {
+      if (((abs(i + j) & 1) == 0) != on) { continue; }
+      let q = px + vec2i(i, j);
+      if (any(q < vec2i(0)) || any(q > lim)) { continue; }
+      let w = exp(-0.5 * f32(i * i + j * j));
+      let c = textureLoad(curCol, q, 0);
+      let z = textureLoad(zCur, q, 0).x;
+      s += c * w;
+      s2 += c * c * w;
+      zmin = min(zmin, z);
+      zmax = max(zmax, z);
+      zsum += z * w;
+      n += w;
+    }
+  }
+  let m = s / n;
+  return NbStats(m, sqrt(max(vec4f(0.0), s2 / n - m * m)), zmin, zmax, zsum / n);
+}
+
 // Reproject into last frame's half-res uv (NO cloud wind). Clear rays use a
 // representative 10 km cloud depth. Returns vec3f(uv, valid).
 fn reprojectUv(px: vec2i, pzRaw: f32) -> vec3f {
   let pz = min(pzRaw, 10.0);
   let rd = worldRay(halfNdc(vec2f(f32(px.x), f32(px.y)), uScreen.res.xy),
-    uScreen.invViewProj, uScreen.camWorld.xyz);
-  let p = uScreen.camWorld.xyz + rd * pz * 1000.0;
+    uScreen.invViewProj);
+  let p = rd * pz * 1000.0;
   let clip = uScreen.prevViewProj * vec4f(p, 1.0);
   if (clip.w <= 1e-6) { return vec3f(-1.0, -1.0, 0.0); }
   let uv = clip.xy / clip.w * vec2f(0.5, -0.5) + vec2f(0.5);
@@ -134,11 +163,11 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let small = vec2f(f32(hw), f32(hh));
   // A2: mixed sky/leaf blocks are SKY class (1e9) and trace to infinity.
   let rdA = worldRay(halfNdc(vec2f(f32(px.x), f32(px.y)), uScreen.res.xy),
-    uScreen.invViewProj, uScreen.camWorld.xyz);
+    uScreen.invViewProj);
   let d = a2Depth(sceneDepth, px, fullMax, rdA, uScreen.camKm.y,
     dot(rdA, uScreen.camFwd.xyz), uScreen.frame.y, uScreen.frame.z);
   let viewZKm = viewZFromDepth(d, uScreen.frame.y, uScreen.frame.z) / 1000.0;
-  let rayLim = select(viewZKm, 1e9, d >= 0.99999);
+  let rayLim = select(viewZKm, 1e9, d >= SKY_D);
   textureStore(rayLimOut, px, vec4f(rayLim, 0.0, 0.0, 0.0));
   let cell = i32(uScreen.mode.x);
   let mode = i32(uScreen.mode.y);
@@ -163,8 +192,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let r = reprojectUv(px, pzRaw);
   // Static camera: read history at the SAME texel (zero resample blur).
   let qPrev = select(vec2i(round(r.xy * small - vec2f(0.5))), px, staticCam);
-  let canHistory = !nearGeom && r.z > 0.5 && classOk(qPrev, rayLim);
   let prevZpx = textureLoad(prevZ, qPrev, 0);
+  let hidden = veil(textureLoad(prevCol, qPrev, 0).a, prevZpx.x, min(prevZpx.y, rayLim)) > 0.5;
+  let canHistory = r.z > 0.5 && (hidden || (!nearGeom && classOk(qPrev, rayLim)));
   var histCol: vec4f;
   if (staticCam) { histCol = textureLoad(prevCol, qPrev, 0); }
   else { histCol = sampleCatmull(prevCol, r.xy, small, lim); }
@@ -181,12 +211,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     }
     return;
   }
-  // Mode 3: the step-2 lattice through a traced checker texel is all traced.
-  var stBase = tracedLattice(px, cell, lim);
-  if (moving) {
-    stBase = select(px + vec2i(select(1, -1, px.x >= lim.x), 0), px, checkerOn);
-  }
-  let st = nbStats(stBase, lim);
+  var st: NbStats;
+  if (moving) { st = nbChecker(px, checkerOn, lim); } else { st = nbStats(tracedLattice(px, cell, lim), lim); }
   if (canHistory) {
     let k = select(CLIP_K, MOVE_CLIP_K, moving);
     let lo = st.mean - k * st.sigma;
@@ -196,7 +222,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     // Per-texel running-average blend: 1/(n+1) down to the 0.1 floor.
     let a = select(0.0, max(1.0 / (n + 1.0), select(ACCUM_ALPHA, MOVE_ALPHA, moving)), traced);
     let nOut = select(n, min(n + 1.0, 1000.0), traced);
-    textureStore(outCol, px, mix(hc, textureLoad(curCol, px, 0), a));
+    // an untraced texel of a moving view follows its traced neighbours instead of waiting a frame
+    let lag = moving && !traced;
+    textureStore(outCol, px, mix(hc, select(textureLoad(curCol, px, 0), st.mean, lag), select(a, 0.5 * MOVE_ALPHA, lag)));
     textureStore(outZ, px, vec4f(mix(hzc, zCurPx, a), rayLim, nOut, entryKm));
   } else {
     // A2(c): never output a single raw jittered sample. Only geometry that is

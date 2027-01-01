@@ -14,6 +14,7 @@ export function joinStands(stands: readonly PtStand[]): PtStand {
     meshes: stands.flatMap((s) => s.meshes),
     update(camPos, dt) { for (const s of stands) s.update(camPos, dt); },
     setFieldApi(api) { for (const s of stands) s.setFieldApi(api); },
+    drop(from, to) { for (const s of stands) s.drop(from, to); },
     nearHole() { // the smallest: past it a claimed tree's picture is hidden by its own keep
       return stands.map((s) => s.nearHole()).reduce((a, b) => (b[1] < a[1] ? b : a));
     },

@@ -14,6 +14,7 @@
  * How to change safely: spacing/cap live in config (grassTuft.ts / below);
  * remounts are whole-ring rebuilds on tile-set change - keep them off the
  * per-frame path. */
+import { openSiteWorker, RoughTiles, type SiteReply } from '../../workers/siteWorker';
 import * as THREE from 'three';
 import { InstancedBufferAttribute, InstancedBufferGeometry } from 'three';
 import type { System } from '../../app/systems';
@@ -54,11 +55,10 @@ class TuftField implements System {
   private readonly reqOf = new Map<number, string>();
   private started = false;
   private booted = false;
-  private demBytes: ArrayBuffer | null = null;
-  private demSent = false;
   private readonly trailShape: ReturnType<typeof trailShapeOf>;
   private readonly tiles = new Map<string, Float32Array>();
   private readonly pending = new Set<string>();
+  private rough: RoughTiles | null = null;
   private queue: string[] = [];
   private lastTile = '';
   private readonly baseGeo: THREE.BufferGeometry[] = [];
@@ -75,7 +75,6 @@ class TuftField implements System {
     const polys = [{ path: t.path, ...(t.fadeInM !== undefined ? { fadeInM: t.fadeInM } : {}) },
       ...(t.chain ?? []).map((c) => ({ path: c.path, ...(c.fadeOutM !== undefined ? { fadeOutM: c.fadeOutM } : {}) }))];
     this.trailShape = trailShapeOf(polys, { ...t, bay: trailBayFromStyle(MEADOW_TRAIL_STYLE) }, deps.config.seed);
-    this.demBytes = deps.dem?.bytes ?? null;
     // Tuft geometry + materials once (the palette tint from the blade mean).
     const lush = GRASS_V1.grass.lushColour, straw = GRASS_V1.grass.strawColour;
     const bladeMean: [number, number, number] = [
@@ -118,10 +117,8 @@ class TuftField implements System {
   }
 
   private boot(): void {
-    const worker = new Worker(new URL('../../workers/pt.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (e: MessageEvent) => this.onReply(e.data as {
-      kind?: string; id?: number; records?: ArrayBuffer; error?: string });
-    this.worker = worker;
+    this.worker = openSiteWorker(this.deps.dem, (r) => this.onReply(r));
+    this.rough = new RoughTiles(this.deps.dem, GROUND_TILE_M, () => { this.lastTile = ''; });
     this.booted = true;
     (window as unknown as { __TUFT?: unknown }).__TUFT = this; // debug handle (fastshot evalJs)
   }
@@ -139,7 +136,7 @@ class TuftField implements System {
       const ring = this.ringTiles(cam, GRASS_TUFT_SPEC.streamRadiusM);
       const inRing = new Set(ring);
       for (const key of [...this.tiles.keys()]) if (!inRing.has(key)) this.tiles.delete(key);
-      this.queue = ring.filter((key) => !this.tiles.has(key) && !this.pending.has(key));
+      this.queue = ring.filter((key) => (!this.tiles.has(key) || this.rough?.wants(key)) && !this.pending.has(key));
     }
     while (this.queue.length > 0 && this.pending.size < 6) this.request(this.queue.shift()!);
   }
@@ -151,16 +148,14 @@ class TuftField implements System {
     const id = this.nextId++;
     this.reqOf.set(id, key);
     this.pending.add(key);
-    const demBytes = this.demSent ? null : this.demBytes;
-    this.demSent = true;
     w.postMessage({
       kind: 'groundSites', id, species: 0, tuftKind: 'tuft', seed: this.deps.config.seed,
-      demBytes, trailShape: this.trailShape,
+      trailShape: this.trailShape,
       extent: [k! * GROUND_TILE_M, j! * GROUND_TILE_M, (k! + 1) * GROUND_TILE_M, (j! + 1) * GROUND_TILE_M]
     });
   }
 
-  private onReply(m: { kind?: string; id?: number; records?: ArrayBuffer; error?: string }): void {
+  private onReply(m: SiteReply): void {
     if (m.kind !== 'groundSites-result' || m.id === undefined) return;
     const key = this.reqOf.get(m.id);
     if (!key) return;
@@ -168,6 +163,7 @@ class TuftField implements System {
     this.pending.delete(key);
     if (m.error || !m.records) { console.warn('[g11tuft] tile failed', key, m.error); return; }
     this.tiles.set(key, new Float32Array(m.records));
+    this.rough?.landed(key, m.at);
     if (this.pending.size === 0 && this.queue.length === 0) this.remount();
   }
 

@@ -26,7 +26,9 @@
  * blend shader (impostorBlendTsl) and tree.frag's BAKE_PASS - change both.
  * TSL node materials only (onBeforeCompile does not exist
  * on WebGPU); the GLSL bake in bakePackAtlas cannot run on this renderer. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
+import { forgetDraws } from '../../render/shared/forgetDraws';
 import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import * as T from 'three/tsl';
 import { atlasPng } from '../../render/veg/pack/bakePackAtlas';
@@ -219,8 +221,8 @@ function makeBakeMaterials(barkTex: THREE.Texture, leafTex: THREE.Texture) {
 /** One material set for every bake: its shaders build once, each bake only points the two texture
  *  nodes at its own maps (safe: a bake sets them and draws all its frames without an await). */
 let bakeMats: ReturnType<typeof makeBakeMaterials> | null = null;
-/** three frees a shader with its last user, so the newest bake's geometry lives until the next bake. */
-let keptGeometry: THREE.BufferGeometry[] = [];
+/** three frees a shader with its last user, so the newest bake's meshes live until the next bake. */
+let kept: THREE.Mesh[] = [];
 
 /** A bake copy with only what the bake reads: one attribute layout = one pipeline for all plants. */
 function bakeGeometry(src: THREE.BufferGeometry, scale: number): THREE.BufferGeometry {
@@ -327,7 +329,7 @@ export async function bakePtImpostor(renderer: THREE.WebGLRenderer,
     // (pale trunk-only ghosts at c1). The subsampled table's first levels are
     // lowered so near impostors keep their crowns; far mips unchanged.
     // ?ptCov=a,b (DIAGNOSTIC, user 12-18 "impostor too dense"): the mip-0/1 cuts.
-    const covQ = new URLSearchParams(location.search).get('ptCov')?.split(',').map(Number) ?? [];
+    const covQ = new URLSearchParams(pageSearch()).get('ptCov')?.split(',').map(Number) ?? [];
     // user 12-18: 0.12/0.2 let every partial texel through - the crown read 1.09-1.16x the L2
     // mesh's coverage (flowerlab 30/60 m); 0.45/0.5 measured 1.01-1.03x. Ground packs keep the old.
     const [c0, c1] = opts.cut ?? ((opts.kind ?? 'ptOak') === 'ptOak' ? [0.45, 0.5] : [0.12, 0.2]);
@@ -335,7 +337,7 @@ export async function bakePtImpostor(renderer: THREE.WebGLRenderer,
     if (covThr.length > 1) covThr[1] = Number.isFinite(covQ[1]) ? covQ[1]! : c1;
     // H3 probe: ?ptBakeDump=1 publishes both atlases as PNG data URLs for
     // fastshot --evalJs (rows are top-down on WebGPU: no atlasPng flip).
-    if (new URLSearchParams(location.search).get('ptBakeDump') === '1') {
+    if (new URLSearchParams(pageSearch()).get('ptBakeDump') === '1') {
       const pa = await readPixels(renderer, targetA, W, H);
       const pb = await readPixels(renderer, targetB, W, H);
       const px = await readPixels(renderer, targetX, W, H);
@@ -360,7 +362,8 @@ export async function bakePtImpostor(renderer: THREE.WebGLRenderer,
   } finally {
     giveBack();
     barkTex.dispose(); leafTex.dispose();
-    keptGeometry.forEach((g) => g.dispose());
-    keptGeometry = [woodSrc, leafSrc];
+    forgetDraws(...kept);
+    for (const m of kept) m.geometry.dispose();
+    kept = [woodMesh, leafMesh];
   }
 }

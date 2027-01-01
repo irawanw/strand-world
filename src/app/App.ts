@@ -15,24 +15,26 @@
  *   `ready`, the macro bake and the shader preload; the loading screen is removed
  *   before it resolves (shots never see it). Yaw is around +Y (0 = -Z), pitch rad.
  * How to change safely: scene content goes into a System, never into App. */
+import { pageSearch } from '../core/pageSearch';
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { tileProfile } from '../debug/tileProfile';
 import { clampToWorld } from '../core/math';
-import { FIXED_DT } from '../core/loop';
-import { LOD_V1, WORLD_EDGE_MARGIN_M } from '../config/terrain';
+import { WORLD_REACH_M } from '../config/terrain';
+import { WORLD_REACH } from '../lod/worldReach';
 import { PLAYER_V1 } from '../config/player';
 import { WIND_V1 } from '../config/wind';
 import { REBUILD_V1 } from '../config/perf';
 import { HeightGround } from '../player/ground';
-import { startLoop } from '../core/loop';
+import { FIXED_DT, startLoop } from '../core/loop';
 import { GpuGovernor } from '../lod/gpuGovernor';
 import { Bus } from '../core/events';
 import type { Config } from '../core/config';
-import { createFrameBudget } from '../core/frameBudget';
+import { createFrameBudget, SpeedShare } from '../core/frameBudget';
 import { createSystems, markPerFrame, type System } from './systems';
 import { createSystemsWebGpu } from './systemsWebGpu';
 import { U } from '../render/shared/uniforms';
+import { applyPlaceLook } from '../render/terrain/placeLook';
 import { refreshTextureFlips } from '../render/tsl/textureNodeFastUpdate';
 import { verifyGroundTablesPrograms } from '../render/materials/groundTablesLayout';
 import { basePixelRatio, createRenderer, useAntialias, type Backend, type RendererHandle } from '../render/backend';
@@ -41,6 +43,7 @@ import { cappedFovDeg, perfLook } from '../config/perfLook';
 import { easeZoom, ZOOM_V1 } from '../config/zoom';
 import { armPoc, POC_CAMS, pocOn, realMode } from '../config/worldPoc';
 import { armReal } from '../config/realism';
+import { installDrawWhenBuilt, type BuildGate } from '../render/drawWhenBuilt';
 import { preloadGpuTemplate, preloadShaders } from '../render/shaderPreload';
 import { checkLinkCensus, installLinkCensus, markBootBaseline } from '../render/linkCensus';
 import { GpuTimer } from '../debug/gpuTimer';
@@ -54,9 +57,10 @@ import { bakeMacroMap, createMacroPool } from '../workers/macroPool';
 import type { WorkerPool } from '../workers/pool';
 import type { MacroBake, MacroProgress } from '../workers/macroJob';
 import { describeDem, type DemSource } from '../world/dem/demMap';
+import { allReady, enterWorld } from './boot';
 import { attachLoadingScreen, bootTasks, trackBoot } from './loading';
 import { createAppParams } from './appParams';
-import { EYE, POSES, WIND_BOOT, poseFromCam, type Pose } from './poses';
+import { EYE, POSES, WIND_BOOT, poseFromCam, type Pose, placePose } from './poses';
 import { applyUrlOverrides } from './urlOverrides';
 import { SimClock } from './simClock';
 import { ProgramWatch } from './programWatch';
@@ -112,13 +116,13 @@ export class App {
   macroField: MacroBake | null = null;
   readonly macro: Promise<MacroBake | null>;
   private readonly macroPool: WorkerPool<MacroBake, MacroProgress>;
-  private readonly rebuildBudget = createFrameBudget();
+  private readonly rebuildBudget = createFrameBudget(new SpeedShare(REBUILD_V1.fullToMps, REBUILD_V1.leastShare));
   private readonly overrides: PoseOverrides;
   private currentPose: Pose;
   /** true between the profiler's beginFrame and endFrame */
   private profOpen = false;
-  private lastFrameNow = 0;
-  private lastProfSteps = 0;
+  private lastFrameNow = 0; private lastProfSteps = 0;
+  private gate: BuildGate | null = null;
   private readonly mainFrame: MainFrame; // the main draw's inputs (postDraw.ts)
 
   /** The harness' capture path uses the SAME draw as rAF (post path included),
@@ -150,6 +154,7 @@ export class App {
     this.backend = handle.backend;
     this.renderer = handle.renderer;
     this.timer = this.createTimer(handle); this.scene.name = 'main'; // PT.9a GPU label
+    if (this.backend === 'webgpu') this.gate = installDrawWhenBuilt(this.renderer, this.scene);
     if (config.bench) { installMeanWatch(); installAttributeUploadWatch(this.renderer); hq0Probe.start(); }
     applyPreMaterialArms(config);
     this.camera = this.initCamera();
@@ -173,14 +178,15 @@ export class App {
       // X10SEA_R3 R3a: an explicit `?cam=` link must reproduce on BOTH backends - the
       // POC spawn used to replace it on WebGL only (real=1 ignored the cam link).
       if (config.cam === null && (!config.labFw || this.backend !== 'webgpu')) {
-        const pc = new URLSearchParams(location.search).get('pocCam');
+        const pc = new URLSearchParams(pageSearch()).get('pocCam');
         // real mode ships a forest-edge spawn with meadow foreground (planner 18:45)
         const pose = (pc && POC_CAMS[pc]) || POC_CAMS[realMode() ? 'poc_real' : 'poc_meadow']!;
         this.currentPose = { ...pose };
       }
     }
     this.params.timeOfDay = this.overrides.timeOfDay ?? this.currentPose.timeOfDay;
-    this.applyPose(this.currentPose);
+    this.applyPose((this.currentPose = placePose(this.ground, this.currentPose, config.cam !== null)));
+    applyPlaceLook(dem?.map ?? null, this.ground.heightAt(this.camera.position.x, this.camera.position.z));
     this.macro = this.startMacroBake();
     this.systems = this.buildSystems();
     this.sweep = new GpuSweepController(this.systems, this.timer);
@@ -194,11 +200,10 @@ export class App {
     window.__STRAND = createStrandApi(this);
     // WORLD-POC P2a: `?bakepack=oak` runs the offline pack bake on the borrowed renderer and
     // publishes the output files on window.__PACK_BAKE for the 3060 harness to collect.
-    if (this.backend === 'webgl' && new URLSearchParams(location.search).get('bakepack')) {
+    if (this.backend === 'webgl' && new URLSearchParams(pageSearch()).get('bakepack'))
       void import('../render/veg/pack/bakePack').then((m) => m.bakePacks(this));
-    }
     // WORLD-POC P2a: `?packview=oak/0` parks the camera at the L0 | L1 | atlas review stage.
-    if (new URLSearchParams(location.search).has('packview')) {
+    if (new URLSearchParams(pageSearch()).has('packview')) {
       // Boot loads dem/textures/atlas over many requests; let it settle before fetching packs.
       setTimeout(() => {
         void import('../render/veg/pack/packView')
@@ -228,10 +233,7 @@ export class App {
   /** Wait until the GPU queries in flight have landed (bounded by maxFrames). */
   drainGpu(maxFrames = 120): Promise<void> {
     const { promise, resolve } = Promise.withResolvers<void>();
-    if (this.timer === null) {
-      resolve();
-      return promise;
-    }
+    if (this.timer === null) { resolve(); return promise; }
     let frames = 0;
     const poll = (): void => {
       this.timer?.collect();
@@ -280,7 +282,7 @@ export class App {
 
   private initCamera(): THREE.PerspectiveCamera {
     // far 20 km: the sea quad reaches it; fog is 99.9 % there
-    const p = new URLSearchParams(window.location.search);
+    const p = new URLSearchParams(pageSearch());
     /* `?labFov=<deg>` (docs/G10_FLOWERS.md): a lab-only telephoto. At the
      * shipped 70 deg vertical a 5.5 cm flower head is 6 % of a 1920 plate even
      * at the 0.3 m near plane, too small to judge petal shape; the arm is read
@@ -289,7 +291,7 @@ export class App {
     const lab = p.get('flowerLab') === '1' ? Number.parseFloat(p.get('labFov') ?? '') : NaN;
     const fov = Number.isFinite(lab) && lab >= 4 && lab <= 70 ? lab : 70;
     this.baseFovDeg = fov;
-    const cam = new THREE.PerspectiveCamera(fov, window.innerWidth / window.innerHeight, 0.3, 20000);
+    const cam = new THREE.PerspectiveCamera(fov, window.innerWidth / window.innerHeight, 0.3, WORLD_REACH.ground);
     cam.fov = cappedFovDeg(fov, cam.aspect, perfLook.hFovMaxDeg);
     cam.updateProjectionMatrix();
     cam.rotation.order = 'YXZ';
@@ -333,20 +335,17 @@ export class App {
       : createSystems(this.renderer as THREE.WebGLRenderer, scene, camera, params, config, dem, timer, this.rebuildBudget, () => this.macroField, this.governor));
   }
 
-  /** First frame + every system's ready + the macro bake, then compile every
-   * program behind the loading screen (a mid-flight compile is a hitch). */
+  /** WebGPU: enter early, the rest follows (boot.ts). WebGL: every program compiled behind the loading screen. */
   private bootReady(): Promise<void> {
     const { promise: firstFrame, resolve } = Promise.withResolvers<void>();
     this.resolveFirstFrame = resolve;
+    if (this.gate) return enterWorld(this.loader, this.gate, firstFrame, this.macro, this.systems)
+      .then(() => allReady(this.systems)).then(() => preloadGpuTemplate(this.renderer as WebGPURenderer, this.scene, this.camera));
     return trackBoot(this.loader, bootTasks(firstFrame, this.macro, this.systems)).then(async () => {
-      if (this.backend === 'webgl') {
-        const gl = this.renderer as THREE.WebGLRenderer;
-        await preloadShaders(gl, this.scene, this.camera, this.systems);
-        this.programs.markBoot(gl);
-        markBootBaseline(gl); // everything linked after this is a prewarm miss
-      } else {
-        await preloadGpuTemplate(this.renderer as WebGPURenderer, this.scene, this.camera);
-      }
+      const gl = this.renderer as THREE.WebGLRenderer;
+      await preloadShaders(gl, this.scene, this.camera, this.systems);
+      this.programs.markBoot(gl);
+      markBootBaseline(gl); // everything linked after this is a prewarm miss
       await this.loader.complete();
       this.loader.finish(); // removed before ready resolves: shots never see it
     });
@@ -355,7 +354,7 @@ export class App {
   /** One fixed simulation step of every system (called by SimClock). */
   private advanceSystems(dt: number): void {
     const updateStart = hq0Probe.active ? performance.now() : 0;
-    this.rebuildBudget.beginFrame(REBUILD_V1.budgetMs, REBUILD_V1.floorBudgetMs);
+    this.rebuildBudget.beginFrame(REBUILD_V1.budgetMs, REBUILD_V1.floorBudgetMs, this.camera.position, dt);
     this.profFrame();
     for (const s of this.systems) {
       if (s.perFrame) continue; // R3e: dt-free upkeep runs once from renderFrame
@@ -396,6 +395,7 @@ export class App {
     if (this.lastFrameNow !== 0) f.cpuFrameMs += (rafMs - f.cpuFrameMs) * 0.05;
     this.lastFrameNow = frameNow;
     if (this.backend === 'webgl') this.programs.watch(this.renderer as THREE.WebGLRenderer);
+    this.gate?.beginFrame();
     this.profFrame(); // R3e: a zero-step frame still needs an open profile window
     // Refresh cached texture flip-Y uniforms once per frame, before any system's
     // passes (shadow cascades, sea mirror and refraction) draw with them.
@@ -483,8 +483,7 @@ export class App {
    * STANDS on the ground (eye height above the CPU height field). */
   private applyPose(p: Pose): void {
     PLAYER_V1.eyeM = p.eyeM ?? EYE; // a pose may crouch (walk_ground: 0.8 m)
-    const x = clampToWorld(p.x, LOD_V1.worldSizeM / 2, WORLD_EDGE_MARGIN_M);
-    const z = clampToWorld(p.z, LOD_V1.worldSizeM / 2, WORLD_EDGE_MARGIN_M);
+    const x = clampToWorld(p.x, WORLD_REACH_M, 0), z = clampToWorld(p.z, WORLD_REACH_M, 0);
     const y = p.y ?? this.ground.heightAt(x, z) + PLAYER_V1.eyeM;
     this.camera.position.set(x, y, z);
     this.camera.rotation.set(p.pitch, p.yaw, 0);

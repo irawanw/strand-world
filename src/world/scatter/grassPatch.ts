@@ -83,7 +83,7 @@ export type LayerMeans = Float32Array;
  * sandWeight)` terrain.frag gates the painted band with: one rule, one edge, and the
  * beach, the wet line and the grass stop together. */
 export function densityAtQuery(
-  q: Pick<SplatQuery, 'slopeDeg'> & { readonly moisture?: number },
+  q: Pick<SplatQuery, 'slopeDeg' | 'sand'> & { readonly moisture?: number },
   weights: readonly { layer: number; weight: number }[],
   cfg: GrassKindTuning
 ): number {
@@ -94,7 +94,7 @@ export function densityAtQuery(
     if (id === 'sand') sand += w.weight;
     d += w.weight * ((cfg.densityByLayer[id] ?? 0) + (cfg.ledgeByLayer?.[id] ?? 0));
   }
-  d *= 1 - smoothstep(WATER_V1.shore.sandGateFoot, WATER_V1.shore.sandGateTop, sand);
+  d *= (1 - smoothstep(WATER_V1.shore.sandGateFoot, WATER_V1.shore.sandGateTop, sand)) * (1 - (q.sand ?? 0));
   // Continuous on purpose: a hard cut at `slopeMaxDeg` is an iso-slope contour,
   // i.e. a line drawn along every bank edge.
   return clamp(d * (1 - smoothstep(cfg.slopeRampDeg, cfg.slopeMaxDeg, q.slopeDeg)) * (q.moisture === undefined ? 1 : dryThinAt(q.moisture)), 0, 1);

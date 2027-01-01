@@ -26,6 +26,7 @@
  * elapsed) so it stays testable in Node against an isolated
  * createSharedUniforms() (light.test.ts); P3 replaces the ambient term with an
  * IBL probe but keeps this interface. */
+import { setFogHour } from './clouds/screen/valleyFog';
 import * as THREE from 'three';
 import type { System } from '../app/systems';
 import type { Params } from '../app/params';
@@ -67,12 +68,9 @@ const FOGCLOUD_FULL_ARM = 'KILL_FOGCLOUD' in killDefines('tk', ['FOGCLOUD']);
 export function lightFor(): LightTuning {
   if (!realOn() || !realGroupArmed('LIGHT')) return LIGHT_V1;
   const o = REAL_V1.light;
-  return {
-    ...LIGHT_V1,
-    sunIntensity: o.sunIntensity,
-    hemiIntensity: o.hemiIntensity,
-    sunTintStrength: o.sunTintStrength,
-  };
+  // the prototype keeps what a place changes on the way (fog base and density, render/terrain/placeLook.ts)
+  return Object.assign(Object.create(LIGHT_V1) as LightTuning,
+    { sunIntensity: o.sunIntensity, hemiIntensity: o.hemiIntensity, sunTintStrength: o.sunTintStrength });
 }
 
 /** A colour set with the hexes widened to `number`, so an overlay may replace one of
@@ -100,6 +98,9 @@ const tmpGroundNight = new THREE.Color();
 const tmpMoon = new THREE.Color();
 const tmpBounce = new THREE.Color();
 
+/** Share of the sun-to-moon crossfade, either side of its middle, over which the key light fades out and in. */
+const HAND_OVER = 0.9;
+
 /** Evaluate the whole rig for one time of day into `out` (no allocation). */
 export function updateLightState(
   timeOfDay: number,
@@ -122,10 +123,12 @@ export function updateLightState(
   const sunK = cfg.sunIntensity * day;
   tmpMoon.setHex(LIGHT_COLORS.moon).multiplyScalar(cfg.moonIntensity);
   const inv = 1 - night;
+  // where the key changes from sun to moon it points the other way at once: no direct light just then
+  const handOver = Math.min(1, Math.abs(1 - 2 * night) / HAND_OVER), keyK = handOver * handOver * (3 - 2 * handOver);
   out.uKeyColor.value.setRGB(
-    (tmpTint.x * sunK) * inv + tmpMoon.r * night,
-    (tmpTint.y * sunK) * inv + tmpMoon.g * night,
-    (tmpTint.z * sunK) * inv + tmpMoon.b * night
+    ((tmpTint.x * sunK) * inv + tmpMoon.r * night) * keyK,
+    ((tmpTint.y * sunK) * inv + tmpMoon.g * night) * keyK,
+    ((tmpTint.z * sunK) * inv + tmpMoon.b * night) * keyK
   );
   // the moon is exactly opposite the sun: (1 - 2*night) walks the key from the
   // sun (night 0) through the horizon to -sunDir (night 1). Blending through the
@@ -177,6 +180,9 @@ export function updateLightState(
   return out;
 }
 
+/** What the air of a famous place does to the light (config/placeScenes.ts); ones everywhere else. */
+export const PLACE_LIGHT: { sun: readonly [number, number, number]; fill: number } = { sun: [1, 1, 1], fill: 1 };
+
 /** System wrapper: re-derives the rig every frame (cheap, allocation-free) so
  * GUI edits to LIGHT_V1/SKY_V1 apply immediately, and mirrors the result into
  * the three.js lights that later standard materials (rocks, vegetation) use. */
@@ -200,6 +206,10 @@ export function createLightSystem(
     update(dt: number): void {
       elapsed += dt;
       updateLightState(params.timeOfDay, cfg, sky, elapsed, U, colors);
+      const s = PLACE_LIGHT.sun;
+      U.uKeyColor.value.r *= s[0]; U.uKeyColor.value.g *= s[1]; U.uKeyColor.value.b *= s[2];
+      U.uSkyColor.value.multiplyScalar(PLACE_LIGHT.fill);
+      setFogHour(params.timeOfDay * 24);
       // the colours already carry their intensity, so intensity stays 1
       sun.position.copy(U.uKeyDir.value).multiplyScalar(400);
       sun.color.copy(U.uKeyColor.value);

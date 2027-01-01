@@ -12,13 +12,14 @@
  * the user was looking at (11-10: `?real=1` was dropped).
  * How to change safely: keep both strings fed from the SAME sample (hud.ts),
  * or what the user copies stops being what they saw. */
+import { pageSearch } from '../core/pageSearch';
 import type { Config } from '../core/config';
 import type { Fields } from './hudSampler';
 
 /** The one-line report: URL first (openable), then the perf fields. */
 export function reportLine(f: Fields, config: Config): string {
   return (
-    `${location.origin}${location.pathname}?debug=1&seed=${config.seed}${keptParams(location.search)}` +
+    `${location.origin}${location.pathname}?debug=1&seed=${config.seed}${keptParams(pageSearch())}` +
     `&cam=${f.x.toFixed(1)},${f.z.toFixed(1)},${f.y.toFixed(1)},` +
     `${f.yaw.toFixed(4)},${f.pitch.toFixed(4)},${f.tHours.toFixed(2)}` +
     ` fps=${f.fps.toFixed(1)} worst=${f.worstMs.toFixed(1)}ms cpu=${f.cpuMs.toFixed(1)}ms` +

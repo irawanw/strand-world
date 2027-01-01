@@ -25,7 +25,7 @@ import { HERO_V1 } from '../../config/hero';
 import { OAK_MIX, OAK_VARIANT, OAK_BUILD_M } from '../../world/scatter/oakMix';
 import type { VariantRow } from '../../catalog/props/variants';
 import { realMode } from '../../config/worldPoc';
-import { urlParam } from '../../core/urlQuery';
+import { urlParam, urlParams } from '../../core/urlQuery';
 import { publishHero } from '../shared/heroRegistry';
 import { SCATTER_V1 } from '../../config/scatter';
 import { REAL_V1, shadowPassesOn } from '../../config/realism';
@@ -41,8 +41,8 @@ import * as forest from './oakForest';
 import { buildWindAxes } from '../shared/windAxes';
 import { poseStubUniforms } from '../shared/windPoseStub';
 import { buildForestLod, makeOwnedStandMaterials } from '../shared/forestLod';
-import { finishStandSetup, syncFarKeep, standCut, syncFieldCull, extendPoolData, meshBudget } from './standFarSetup';
-import { joinFieldPool, prepStandMeshes, primaryStandMats, shareStandMats, logStandMem } from './standFarSetup';
+import { extendPoolData, finishStandSetup, joinFieldPool, logStandMem, meshBudget, prepStandMeshes, primaryStandMats, shareStandMats,
+  standCut, syncFarKeep, syncFieldCull } from './standFarSetup';
 import { WindPoseService } from '../shared/windPose';
 import { loadTreeData } from '../shared/treeCache';
 import { buildTreeData } from '../shared/buildData';
@@ -63,13 +63,14 @@ const MAX_H = OAK_BUILD_M; // K0: the species' build height (catalog rows)
 
 class SotmOakSystem implements System {
   get name(): string { return this.v === OAK_VARIANT ? 'sotmOak' : `sotmOak:${this.v.id}`; }
-  readonly ready: Promise<void>;
+  readonly ready: Promise<void>; readonly late = true;
   private readonly treeU = treeShared(SCATTER_V1.treeMarkAlbedo);
   // accDt/frameSerial/tickSerial: once-per-rendered-frame tick dedupe (per-step
   // update multiplied 2-3x by catch-up steps; render() counts the frames).
   private tick: ((cam: THREE.Vector3, dt: number) => void) | null = null; private accDt = 0; private frameSerial = 0; private tickSerial = -1;
   private standLod: import('../shared/forestLod').StandLod | null = null;
   private farImp: THREE.Mesh | null = null; // HAB H1: the stand's one L4 impostor draw
+  private ptParams: URLSearchParams | null = null; private planting: Promise<void> = Promise.resolve();
   private wg = false; // the backend that ACTUALLY boots, not the one ?gpu asked for
   private windPose: WindPoseService | null = null;
   private readonly owned: Array<{ dispose(): void }> = [];
@@ -89,8 +90,9 @@ class SotmOakSystem implements System {
     ]);
     // WebGPU can fall back to WebGL; a TSL material then crashes WebGL's acquireProgram.
     this.wg = (renderer as unknown as { isWebGPURenderer?: boolean }).isWebGPURenderer === true; const t0 = performance.now();
-    const wp = new URLSearchParams(location.search);
-    if (this.wg && wp.get('oakSrc') !== 'sc') { if (this.v === OAK_VARIANT) await this.buildPtStand(wp); return; } // PT.5: PT oaks default on WebGPU (?oakSrc=sc = old path; WebGL stays SC)
+    const wp = urlParams();
+    // PT.5: PT oaks default on WebGPU (?oakSrc=sc = old path; WebGL stays SC)
+    if (this.wg && wp.get('oakSrc') !== 'sc') { if (this.v === OAK_VARIANT) await (this.planting = this.buildPtStand(wp)); return; }
     // OAK4-B: the GAME builds at the tree's REAL height (density 1), in a worker, cached in IDB.
     // Lab v2 keeps the max (25 m) density-2 build for its live size slider; `?real=1` forces the
     // real-size path inside the lab so the two 12 m builds can be judged side by side.
@@ -104,7 +106,7 @@ class SotmOakSystem implements System {
     const sp = prof.speciesRow(profile), ph = pheno.phenologyAt(sp.phenology, profile.doy);
     // OAK4-D lab A/B: `?leafSamples=96` restores the old near-tier outline for the
     // 96-vs-48 GPU/shot plates without a rebuild. Default (absent) = the tuned row (48).
-    const lsQ = new URLSearchParams(location.search).get('leafSamples');
+    const lsQ = urlParams().get('leafSamples');
     const blade: import('../../config/oakLab').OakLeaf3d = lsQ
       ? { ...sp.blade, samples: Math.max(2, Math.round(Number(lsQ) || sp.blade.samples)) }
       : sp.blade;
@@ -156,10 +158,7 @@ class SotmOakSystem implements System {
       const wgeo = sc.mesh.geometry;
       const vn = wgeo.getAttribute('vnode') as THREE.BufferAttribute | undefined;
       const ar = wgeo.getAttribute('aRank') as THREE.BufferAttribute | undefined;
-      if (vn && ar) {
-        const va = vn.array as Int32Array, aa = ar.array as Float32Array;
-        for (let i = 0; i < va.length; i++) aa[i] = va[i]!; ar.needsUpdate = true;
-      }
+      if (vn && ar) { (ar.array as Float32Array).set(vn.array as Int32Array); ar.needsUpdate = true; }
       for (const m of [treeMat, leafMat]) m.defines = { ...m.defines, WIND_POSE: '' };
       // Mutate VALUES, never the IUniform objects: stand materials cloned the bag earlier.
       u.uPoseQ!.value = tex.q; u.uPoseT!.value = tex.t; u.uNodeAxis!.value = tex.nodeAxis;
@@ -209,7 +208,7 @@ class SotmOakSystem implements System {
     const wood = sc.woodIndices ?? [], mesh = sc.mesh, focusY = this.v.heightM * 0.55;
     // OAK4 Step E3 A/B: hide the per-leaf-instanced hero so ONLY the merged per-tree draw
     // (the forest mesh, ?forest=1) remains. Same leaves, same camera - prices §2.3 directly.
-    const mq = new URLSearchParams(location.search), mergedOnly = mq.get('mergedOnly') === '1' || mq.has('fwDiamond');
+    const mq = urlParams(), mergedOnly = mq.get('mergedOnly') === '1' || mq.has('fwDiamond');
     if (mergedOnly) { lod.setAllVisible(false); if (mq.has('fwDiamond')) mesh.visible = false; } // diamond: stand only
     this.tick = (cam, dt): void => {
       const d = Math.hypot(cam.x - x, cam.y - (cuts[0]! + focusY), cam.z - z);
@@ -223,7 +222,7 @@ class SotmOakSystem implements System {
     // OAK4-F POC: ?oakimp=1 replaces the real oak with a depth-marched impostor. Lab-only, off
     // by default. The bake photographs the REAL meshes from 8 azimuths (colour + depth buffer),
     // so the paired ?oakimp=0/1 plates judge the user's "no noticeable change" gate directly.
-    if (new URLSearchParams(location.search).get('oakimp') === '1') {
+    if (urlParams().get('oakimp') === '1') {
       const { createOakImpostor } = await import('../../lab/oakImpostor');
       this.tick(camera.position, 0); // settle the leaf LOD / wind uniforms to THIS camera first
       const imp = createOakImpostor({ renderer, meshes: [sc.mesh, ...lod.meshes()],
@@ -232,7 +231,7 @@ class SotmOakSystem implements System {
       imp.bake();
       (imp.mesh.material as THREE.ShaderMaterial).uniforms.uLight!.value.copy(U.uSunDir.value);
       (imp.mesh.material as THREE.ShaderMaterial).uniforms.uDebug!.value =
-        Number(new URLSearchParams(location.search).get('impdbg') ?? 1);
+        Number(urlParams().get('impdbg') ?? 1);
       this.deps.scene.add(imp.mesh); hideFromSeaPass(imp.mesh, 'subTexel');
       for (const m of [sc.mesh, ...lod.meshes()]) m.visible = false;
       const realTick = this.tick; this.tick = (_cam, _dt): void => { imp.update(camera); }; void realTick;
@@ -242,10 +241,10 @@ class SotmOakSystem implements System {
     // OAK4-F (faithful): ?oakf1=1 bakes unlit albedo + coverage mips of OUR real tree and draws a
     // far card with shader relight. Additive lab arm only — near geometry + hierarchical wind are
     // untouched, so the near tree still has independent leaf/twig sway. Off by default.
-    if (new URLSearchParams(location.search).get('oakf1') === '1') {
+    if (urlParams().get('oakf1') === '1') {
       const [{ createF1Impostor }, { bakeMergedLeaves }] = await Promise.all([
         import('../../lab/oakImpostorF1'), import('../veg/mergedLeaves')]);
-      const fq = new URLSearchParams(location.search);
+      const fq = urlParams();
       const leafGeo = bakeMergedLeaves(sc.leaf.items, blade, 1); const bark = u.uLeafBark!.value as THREE.Vector3;
       const gain = (fq.get('f1gain') ?? '1,1,1').split(',').map(Number);
       const imp = createF1Impostor({
@@ -295,7 +294,7 @@ class SotmOakSystem implements System {
     this.armCasters(r.wood, o.treeMat, r.leaves, o.leafMat);
     for (const m of [r.wood, ...r.leaves]) hideFromSeaPass(m, 'subTexel');
     this.owned.push(r);
-    const q = new URLSearchParams(location.search);
+    const q = urlParams();
     const rung = Number(q.get('imprung') ?? 0);
     if (mode === 'pack') {
       const realTick = this.tick;
@@ -351,9 +350,10 @@ class SotmOakSystem implements System {
   /** FW4: `?lab=fw` plants the lab stand (`fwN` overrides); ONE instanced draw today. */
   /** PT.3: plant the ProcThreeTree stand (primary variant only; veg/pt/ptStand.ts). */
   private async buildPtStand(wp: URLSearchParams): Promise<void> {
+    this.ptParams = wp;
     const { plantPtStand } = await import('../../veg/pt/ptStand');
     const r = await plantPtStand({ scene: this.deps.scene, camera: this.deps.camera, renderer: this.deps.renderer,
-      seed: this.deps.config.seed, demBytes: this.deps.dem?.bytes ?? null, wp, wg: this.wg, owned: this.owned, buildM: MAX_H,
+      seed: this.deps.config.seed, dem: this.deps.dem ?? null, wp, wg: this.wg, owned: this.owned, buildM: MAX_H,
       hx: HERO_V1.tree.x, hz: HERO_V1.tree.z, heightM: this.v.heightM });
     if (!r) return;
     this.owned.push(r.stand);
@@ -371,7 +371,7 @@ class SotmOakSystem implements System {
     // = this.v.heightM/MAX_H. Read the SAME constant the material uses, never a literal.
     const crownR = forest.crownRadiusM(items) * (this.v.heightM / MAX_H); console.info(`[X10] crownR_world ${crownR.toFixed(3)} m`);
     const height = createHeightField(this.deps.config.seed, this.deps.dem?.map ?? null);
-    const spec = forest.forestSpec(new URLSearchParams(location.search), hx, hz, crownR,
+    const spec = forest.forestSpec(urlParams(), hx, hz, crownR,
       (x, z) => height.heightAt(x, z));
     if (!spec.enabled) return;
     const data = this.v === OAK_VARIANT ? forest.forestPlacement(spec, height, sink) : new Float32Array(0);
@@ -392,9 +392,8 @@ class SotmOakSystem implements System {
     // HAB H1: post-build setup and the flag-gated far draw live in their own module.
     this.farImp = await finishStandSetup({ stand, spec, hx, hz, wg: this.wg, data,
       scene: this.deps.scene, owned: this.owned, treeScale: this.v.heightM / MAX_H, seed: this.deps.config.seed,
-      mix: OAK_MIX, buildM: MAX_H,
-      heightAt: (x, z) => height.heightAt(x, z), seaLevel: WATER_V1.seaLevelM, cut,
-      packRoot: new URLSearchParams(location.search).get('farPack')
+      mix: OAK_MIX, buildM: MAX_H, heightAt: (x, z) => height.heightAt(x, z), seaLevel: WATER_V1.seaLevelM, cut,
+      packRoot: urlParams().get('farPack')
         || `${import.meta.env.BASE_URL.replace(/\/$/, '')}/packs` });
   }
 
@@ -410,7 +409,7 @@ class SotmOakSystem implements System {
       import('three/examples/jsm/controls/OrbitControls.js'), import('../../lab/tree/settingsPanel')]);
     const { camera, renderer } = this.deps;
     const look = new THREE.Vector3(o.x, o.groundY + this.v.heightM * 0.5, o.z);
-    const params = new URLSearchParams(location.search);
+    const params = urlParams();
     if (!params.has('cam')) { camera.position.set(o.x + 14, o.groundY + 4, o.z + 18); camera.lookAt(look); }
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(look); controls.enableDamping = false; controls.update();
@@ -482,7 +481,13 @@ class SotmOakSystem implements System {
     if (this.v === OAK_VARIANT) syncStandVariants(); // R6d: iterates every variant - primary calls once
   }
 
-  dispose(): void { for (const o of this.owned) o.dispose(); } render(): void { this.frameSerial++; } // dedupe serial per rendered frame
+  /** Another part of the Earth: this habitat's trees go, the next one's are planted once the player has landed; they come in
+   *  as after a first start, and no journey waits for them. A second journey lets a planting end before it clears it away. */
+  async renew(landed: Promise<void>): Promise<void> {
+    this.planting = this.planting.then(() => { this.tick = null; this.farImp = null; this.dispose(); return landed; })
+      .then(() => this.ptParams ? this.buildPtStand(this.ptParams) : undefined).catch((e: unknown) => console.error('forest of the new place:', e));
+  }
+  dispose(): void { for (const o of this.owned.splice(0).reverse()) o.dispose(); } render(): void { this.frameSerial++; } // dedupe serial per rendered frame
 }
 
 /** Build the SOTM oak system (only ever called behind `sotmOakOn()`, systems.ts). */

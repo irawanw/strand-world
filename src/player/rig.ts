@@ -13,7 +13,7 @@
  * pos.y + bobOffset); scripted shots depend on step-determinism. The world
  * edge is clamped here (not in the caller) so every consumer is safe. */
 import { clampToWorld } from '../core/math';
-import { LOD_V1, WORLD_EDGE_MARGIN_M } from '../config/terrain';
+import { WORLD_REACH_M } from '../config/terrain';
 import type { Ground } from './ground';
 import type { PlayerTuning } from '../config/player';
 
@@ -57,6 +57,11 @@ export class PlayerRig {
     private readonly cfg: PlayerTuning
   ) {
     this.eyeNow = cfg.eyeM;
+  }
+
+  /** Footfalls since the reset: one at every low point of the head bob. */
+  get strides(): number {
+    return Math.floor(this.bobPhase / (Math.PI * 2) + 0.25);
   }
 
   /** Place the rig at (x,z) with the given view. `y` defaults to the standing
@@ -141,7 +146,7 @@ export class PlayerRig {
       movedZ += sz;
     }
     // world edge: the terrain ends abruptly at +-8192 m, so the rig is held
-    // WORLD_EDGE_MARGIN_M inside the bounds (same rule as the shot poses).
+    // inside WORLD_REACH_M (same rule as the shot poses).
     this.clampToEdge();
 
     this.vertical(dt);
@@ -227,8 +232,7 @@ export class PlayerRig {
   }
 
   private clampToEdge(): void {
-    const half = LOD_V1.worldSizeM / 2;
-    this.pos.x = clampToWorld(this.pos.x, half, WORLD_EDGE_MARGIN_M);
-    this.pos.z = clampToWorld(this.pos.z, half, WORLD_EDGE_MARGIN_M);
+      this.pos.x = clampToWorld(this.pos.x, WORLD_REACH_M, 0);
+    this.pos.z = clampToWorld(this.pos.z, WORLD_REACH_M, 0);
   }
 }

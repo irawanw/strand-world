@@ -9,6 +9,7 @@
  * hysteresis so a straight walk never flips a tree twice; the nearest HERO_CAP trees keep the
  * detailed tier; leaves are strided with sqrt(stride) area growth so crown coverage is held.
  * How to change safely: tune the recipes/bands in forestWalkLab.ts, never the decider curve. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import { I } from './instLayout';
 import { tslHeroMaterials, tslTreeMaterial } from '../scatter/heroMaterialTsl';
@@ -242,7 +243,7 @@ function buildBucketSets(o: { src: THREE.BufferGeometry; mat: THREE.Material;
     const crownMat = dissolve || level > 0 ? o.dissolveOf(baseCrown) : baseCrown;
     const suffix = dissolve ? '_fade' : '';
     const wood = makeBucket(o.src, woodMat, o.data, o.instanceGeo, `oak_f${level}_wood${suffix}`);
-    const full = typeof location !== 'undefined' && new URLSearchParams(location.search).get('fwWood') === 'full';
+    const full = typeof location !== 'undefined' && new URLSearchParams(pageSearch()).get('fwWood') === 'full';
     if (o.woodLevels.length && !full) wood.geo.setIndex(o.woodLevels[Math.min(level, o.woodLevels.length - 1)]!);
     const recipe = STAND_RECIPES[level]!;
     return [wood, ...crownBuckets(o.items, o.blade, recipe, o.seed, o.grows[level]!, crownMat,
@@ -409,7 +410,7 @@ export function buildForestLod(opts: {
 
   // Hero cap: the HERO_CAP nearest trees (by projected size at build time) start at L0.
   const heroes = rankHeroes(centres.map((c, i) => ({ id: i, projected: 1 / (1 + Math.hypot(c[0], c[2])) })));
-  const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
+  const query = typeof location === 'undefined' ? null : new URLSearchParams(pageSearch());
   const pin = { v: query?.get('fwLod') ?? '' }; Object.assign(globalThis, { __FWPIN: pin }); // lab: same-load LOD arms
   // R6a: OFF by default. `?imp=1` is the opt-in A/B that lets R6b/R6c compare the hand-off
   // against the mesh-only stand; with it absent no tree is touched (a zero-behaviour build).

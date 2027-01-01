@@ -80,7 +80,9 @@ export interface Params {
   drawn: number;
   /** Live player telemetry; player writes, info()/GUI read. aglM is the eye
    * height above H(x,z): PLAYER_V1.eyeM while grounded, larger mid-jump. */
-  player: { aglM: number; slopeDeg: number; speedMps: number; flying: boolean };
+  player: { aglM: number; slopeDeg: number; speedMps: number; flying: boolean;
+    /** footfalls since the last teleport (the low points of the head bob), and whether the feet are down */
+    strides: number; grounded: boolean };
   /** Live wind telemetry; render/wind.ts writes, info()/GUI read. `dirDeg` and
    * `meanMps` are the tuning, `localMps`/`gust` the sampled value at the eye:
    * the arrow in the debug panel speaks with these. */

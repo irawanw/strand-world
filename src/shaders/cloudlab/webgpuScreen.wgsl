@@ -15,8 +15,8 @@
 // traced pixels; cloudZOut (binding 12, rg32float) x = opacity-weighted cloud
 // depth in km (ray limit when clear), y = cloud entry depth km (0 if inside).
 // Invariants: row 0 = top of the screen on both outputs; geometry test is
-// `d >= 0.99999`; linearisation viewZ = near*far/(far - d*(far-near)) matches
-// App camera (0.3, 20000); the blanket march is capped at 12 km here (map keeps
+// `d >= SKY_D`; linearisation viewZ = near*far/(far - d*(far-near)) matches
+// App camera; the blanket march is capped at 12 km here (map keeps
 // 42) and fog takes the rest. Mode 2 (every 4th frame) runs no trace pass. How to change safely: never change the look maths
 // here - edit webgpuLayer; keep the ray math in webgpuScreenCommon.
 
@@ -47,14 +47,14 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let fullMax = vec2i(i32(uScreen.res.z) - 1, i32(uScreen.res.w) - 1);
   // A2: trace to infinity when any full-res pixel in the 2x2 block is sky.
   let ndc = halfNdc(vec2f(f32(px.x), f32(px.y)), uScreen.res.xy);
-  let rd = worldRay(ndc, uScreen.invViewProj, uScreen.camWorld.xyz);
+  let rd = worldRay(ndc, uScreen.invViewProj);
   let near = uScreen.frame.y;
   let far = uScreen.frame.z;
   let cosFwd = max(dot(rd, uScreen.camFwd.xyz), 1e-4);
   let d = a2Depth(sceneDepth, px, fullMax, rd, uScreen.camKm.y, cosFwd, near, far);
   let viewZ = viewZFromDepth(d, near, far);
   var tMaxKm = 1e9;
-  if (d < 0.99999) { tMaxKm = viewZ / cosFwd / 1000.0; }
+  if (d < SKY_D) { tMaxKm = rayEndKm(viewZ / cosFwd / 1000.0, rd.y, far); }
   let mu = clamp(dot(rd, uCommon.sun.xyz), -1.0, 1.0);
   let air = skyAir(rd, uTrace.astroSun.xyz);
   // Stable IGN + R2 jitter (webgpuScreenCommon.wgsl): per-texel spatial decorrelation

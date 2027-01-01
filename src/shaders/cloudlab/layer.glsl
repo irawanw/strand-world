@@ -22,14 +22,16 @@ uniform vec3 flow;
 
 layout(location=0) out vec4 frag;
 
+// A deck drifts as one body: its shear stays bounded in time (webgpuLayer.wgsl advect).
 vec3 advect(vec3 p){
   float h=coord(p).y;
   float t=seconds*.018;
+  if(blanket())p.x-=flow.x*.56*t;
   vec3 q=p;
-  float drift=blanket()?t*1.6:sin(t)*.84;
-  q.x-=flow.x*drift*(.1+h*h);
+  q.x-=flow.x*sin(t)*.84*(.1+h*h);
   float spin=flow.z*(kind==6?.74:.23)*sin(t*.86)*(.4+.7*h);
   if(kind==6)spin+=.074*sin(.007*seconds+p.y*.25);
+  if(blanket())spin=0.;
   q.xz=mat2(cos(spin),-sin(spin),sin(spin),cos(spin))*q.xz;
   vec4 w=noise3(q*.126+seconds*vec3(-.0011,-.00053,.00034));
   float billow=sin(t*1.27+.54*q.x+.75*q.z)-sin(.54*q.x+.75*q.z);
@@ -94,8 +96,9 @@ vec3 scatter(vec3 p,float mu,float k,float phase){
 vec2 intersect(vec3 p,vec3 rd){
   vec3 r=mix(vec3(-1.),vec3(1.),step(0.,rd))/max(abs(rd),vec3(1e-6));
   vec3 box=span;
-  if(blanket())box.xz=vec2(140.);
-  vec3 a=(origin-.5*box-p)*r, b=(origin+.5*box-p)*r;
+  vec3 mid=origin;
+  if(blanket()){box.xz=vec2(140.);mid.xz=p.xz;}
+  vec3 a=(mid-.5*box-p)*r, b=(mid+.5*box-p)*r;
   vec3 lo=min(a,b),hi=max(a,b);
   return vec2(max(0.,max(lo.x,max(lo.y,lo.z))),min(hi.x,min(hi.y,hi.z)));
 }

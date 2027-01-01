@@ -1,0 +1,9 @@
+[
+ {"what": "the photo from Penanjakan shows woods and bushes round the viewpoint, not fields", "from": ["crops", "bare", "sand", "built", "scrub", "grass"], "to": "trees", "x": -150, "z": -4080, "r": 420},
+ {"what": "the clearing in front of the terrace", "from": ["trees"], "to": "scrub", "x": -202, "z": -4208, "r": 40},
+ {"what": "and a closed low wood on the ridge west of it", "from": ["crops", "bare", "sand", "built", "scrub", "grass"], "to": "trees", "x": -860, "z": -3880, "r": 640},
+ {"what": "the crater is bare, rim and foot: nothing holds in the gas and the loose ash", "from": ["grass", "scrub", "trees", "savanna", "ash", "ashMid", "ashThin", "sand", "bare"], "to": "vent", "x": 40, "z": 10, "r": 520},
+ {"what": "the photo from the crater stairs shows Batok's foot under bushes, not under turf", "from": ["grass", "savanna"], "to": "scrub", "x": -330, "z": -640, "r": 330},
+ {"what": "the few garden trees of the temple, which is not built here", "from": ["grass", "scrub", "trees"], "to": "ashMid", "x": 190, "z": -620, "r": 130},
+ {"what": "photos of the Teletubbies hills show green turf without plumes, where the map has dry savanna", "from": ["savanna"], "to": "grass", "x": -350, "z": 3450, "r": 1500}
+]

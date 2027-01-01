@@ -89,3 +89,35 @@ export const GULLY_DEEPEN_V1: GullyDeepenTuning = {
   roughTexels: 5,
   roughM: [1.5, 5]
 };
+
+/** Rain gullies in loose volcanic ground (world/earth/rills.ts). */
+export interface RillTuning {
+  /** Slope (m/m) over which water starts to cut. */
+  readonly slope: readonly [number, number];
+  /** Height above the sea over which it does, metres. */
+  readonly footM: readonly [number, number];
+  /** Rains on the coarse grid, then on the real one, and how hard each cuts. */
+  readonly rounds: readonly [number, number];
+  readonly cut: number;
+  /** Ground that feeds a full stream, square metres: smaller = many equal gullies, larger = a few big ones. */
+  readonly rainM2: number;
+  /** Steepest side loose ground holds (m/m): the walls of the V. */
+  readonly side: number;
+  /** Share of the way a cell creeps to its neighbours' mean after each rain: more = rounder, wider apart. */
+  readonly creep: number;
+  /** How far ribs and beds stand out from the ground round them, 0 = as the water left them. */
+  readonly crisp: number;
+  /** Bumps the first rain finds, 70 m and 30 m wide, metres high. */
+  readonly roughM: readonly [number, number];
+  /** Swells that turn the water aside, so gullies bend, meet and leave gaps: metres high, metres wide. */
+  readonly swellM: readonly [number, number];
+  /** How much harder or softer the ground is from place to place, 0 = the same everywhere. */
+  readonly uneven: number;
+  /** No gully gets deeper, metres. */
+  readonly deepestM: number;
+}
+/** Set against aerial pictures of the Tengger volcanoes: cuts from rim to foot, 20-40 m apart. */
+export const VOLCANIC_RILLS: RillTuning = {
+  slope: [0.07, 0.2], footM: [20, 60], rounds: [5, 2], cut: 0.2, rainM2: 40000, side: 1.1, creep: 0.04, crisp: 0.9,
+  roughM: [5, 2.5], swellM: [18, 190], uneven: 0.7, deepestM: 21
+};

@@ -32,6 +32,7 @@ import { applyCapFade } from './forbCapFade';
 import * as THREE from 'three';
 import { FORBS_V1 } from '../../config/forbs';
 import { flowerLabCell, flowerLabPlants } from '../../config/flowerLab';
+import { habitatOf } from '../../config/habitat/regions';
 import { WATER_V1 } from '../../config/water';
 import { createHeightField } from '../../world/height/createField';
 import { MaterialFields } from '../../world/materials/fields';
@@ -55,6 +56,8 @@ import { realKilled } from '../shared/realDefines'; // RL2.11c `?rk=FORB` (realD
 import type { ForbInfo } from './forbDump';
 
 const WARM_DRAWS = 8;
+/** Flowers are not drawn from above win.maxAglM; they start growing this far over it, so a landing finds them, m. */
+const GROW_ABOVE_M = 60;
 
 export class ForbSystem implements System {
   readonly name = 'forb';
@@ -109,7 +112,7 @@ export class ForbSystem implements System {
     private readonly camera: THREE.PerspectiveCamera,
     private readonly params: Params,
     private readonly config: Config,
-    dem: DemSource | null,
+    private readonly dem: DemSource | null,
     private readonly backend: 'webgl' | 'webgpu' = 'webgl'
   ) {
     // W4a: the CPU streaming is backend-agnostic; only the material differs.
@@ -180,6 +183,7 @@ export class ForbSystem implements System {
     const camZ = this.camera.position.z;
     const groundY = this.height.heightAt(camX, camZ);
     this.aglFade(groundY);
+    if (this.camera.position.y - groundY > this.win.maxAglM + GROW_ABOVE_M && !this.config.forbDebug && this.draws > WARM_DRAWS) return;
 
     const ccx = Math.floor(camX / this.win.cellM);
     const ccz = Math.floor(camZ / this.win.cellM);
@@ -267,6 +271,7 @@ export class ForbSystem implements System {
      * the fixed formation of config/flowerLab.ts; the seat plane still comes
      * from the height field, so the formation stands on the real ground. The
      * rows are metres from bakeForbCell's x0/z0, which is the CELL CENTRE. */
+    if (!habitatOf(this.dem?.map).meadowFlowers) cell.plants = [];
     if (this.config.flowerLab) {
       const lab = flowerLabCell();
       cell.plants = cx === lab.cx && cz === lab.cz ? flowerLabPlants(this.config.seed) : [];

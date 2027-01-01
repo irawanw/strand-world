@@ -12,6 +12,7 @@
  *   state is restored. tree.frag BAKE_PASS 1/2/3 selects the written value.
  * How to change safely: frames, pivot and depth encoding come from bakePackAtlas.renderFrames
  *   and must stay identical to what the runtime march decodes. */
+import { pageSearch } from '../../../core/pageSearch';
 import * as THREE from 'three';
 import { saveRendererState, restoreRendererState } from '../../shared/rendererState';
 import { I } from '../../shared/instLayout';
@@ -55,7 +56,7 @@ export interface StandBakeResult {
 const BAKE_VIEW_M = (() => {
   // The bake views the tree from the hand-off distance of the mesh level the impostor replaces;
   // the bake page passes it with the level it pins (?fwLod=<n>&bakeView=<m>). Default: L0 at 46 m.
-  const v = typeof location === 'undefined' ? NaN : Number(new URLSearchParams(location.search).get('bakeView'));
+  const v = typeof location === 'undefined' ? NaN : Number(new URLSearchParams(pageSearch()).get('bakeView'));
   return Number.isFinite(v) && v > 0 ? v : 46;
 })();
 /** The per-instance attributes of the stand buckets (layout: shared/instLayout). */
@@ -169,7 +170,7 @@ export async function bakeFromStand(o: StandBakeOpts): Promise<StandBakeResult> 
   // t=8.4 atlas. Mutate the shared VALUES in place (replacing the uniform SLOT broke the program
   // on small meshes), then restore them - the live frame is untouched.
   try {
-    const diag = typeof location !== 'undefined' && new URLSearchParams(location.search).get('bakeLit') === '1';
+    const diag = typeof location !== 'undefined' && new URLSearchParams(pageSearch()).get('bakeLit') === '1';
     for (const pass of diag ? [1, 2, 3, 4] : [1, 2, 3]) {
       const scene = new THREE.Scene(), twins = live.map((m) => bakeTwin(m, pass, treeScale));
       for (const m of twins) scene.add(m);

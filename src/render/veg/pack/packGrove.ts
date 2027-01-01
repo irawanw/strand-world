@@ -8,6 +8,7 @@
  * Invariants: core/rng only; dry ground only; every mesh hidden from the sea passes.
  * How to change safely: GROVE_V1 owns count/radii; groveNear/groveDbg/groveAlways are check flags.
  */
+import { pageSearch } from '../../../core/pageSearch';
 import * as THREE from 'three';
 import { rand } from '../../../core/rng';
 import { createHeightField } from '../../../world/height/createField';
@@ -76,7 +77,7 @@ export function createPackGroveSystem(deps: SystemDeps): System {
   const height = createHeightField(config.seed, dem?.map ?? null);
   const cuts = new Float32Array(3);
   const base = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/packs`;
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(pageSearch());
   let disposed = false;
 
   void (async () => {

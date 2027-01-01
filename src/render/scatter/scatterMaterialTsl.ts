@@ -13,6 +13,8 @@
  * shadow map, because sampling the depth map being written is a WebGPU error.
  * How to change safely: re-shoot the rock plates after a .glsl or define edit. */
 import * as THREE from 'three';
+import { Fn, vec4 } from 'three/tsl';
+import type { Node } from 'three/webgpu';
 import { urlParam } from '../../core/urlQuery';
 import * as R0 from '../../shaders/scatter.vert.glsl?tsl&variant=rock0';
 import * as D0 from '../../shaders/scatter.vert.glsl?tsl&variant=rock0depth';
@@ -56,6 +58,12 @@ export interface ScatterTslSet extends ScatterMaterialSet {
   depthFor(main: THREE.Material): THREE.Material;
 }
 
+/** All a shadow needs of a stone: which pixels it has. */
+const silhouette = (pair: PairModule): Node => Fn(() => {
+  (pair.dissolve as (keep: unknown) => void)(pair.vKeep);
+  return vec4(0, 0, 0, 1);
+})();
+
 /** One module per texture set; the module list has headroom over the six sets
  * the bake manifest ships, so adding a set needs no generator change. */
 export function createScatterMaterialsTsl(assets: RockAssets): ScatterTslSet {
@@ -79,7 +87,7 @@ export function createScatterMaterialsTsl(assets: RockAssets): ScatterTslSet {
     // Same bag (so the dissolve follows the colour pass), different module: no
     // compare-sampler fetch while the shadow map is bound as a render target.
     const d = makeHeadTsl('scatter.rock.depth.tsl', depthPair, material.uniforms as never,
-      { side: THREE.FrontSide });
+      { side: THREE.FrontSide, fragOverride: silhouette(depthPair) });
     d.material.colorWrite = false;
     made.push(d);
     depthOf.set(m.material, d.material);

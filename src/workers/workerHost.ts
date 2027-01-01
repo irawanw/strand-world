@@ -13,8 +13,8 @@
  * pool slot occupied).
  * How to change safely: keep this envelope in sync with pool.ts; workers must
  * never import three.js or DOM APIs beyond the worker globals. */
-import { decodeDem, type DemMap } from '../world/dem/demMap';
-import { isDemSet } from './demChannel';
+import type { DemMap } from '../world/dem/demMap';
+import { withGround } from './demChannel';
 
 export interface Incoming {
   id: number;
@@ -53,15 +53,8 @@ export function progress(id: number, payload: unknown): void {
 
 /** Install the message handler for one job type. */
 export function startWorker(host: WorkerHost): void {
-  let dem: DemMap | null = null;
-  self.onmessage = (ev: MessageEvent) => {
-    const msg = ev.data as Incoming;
-    if (isDemSet(msg)) {
-      dem = decodeDem(msg.payload.bytes);
-      host.onDemSet?.();
-      return;
-    }
-    if (msg.type !== host.type) return;
-    host.run(msg, dem);
-  };
+  self.onmessage = withGround((data, dem) => {
+    const msg = data as Incoming;
+    if (msg.type === host.type) host.run(msg, dem);
+  }, () => host.onDemSet?.());
 }

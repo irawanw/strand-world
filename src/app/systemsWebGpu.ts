@@ -15,6 +15,8 @@
  * uniform slots that light.ts owns.
  * How to change safely: port a system to a NodeMaterial, add it here, and give it
  * its WG step's pose gate before the next one lands. */
+import { pageSearch } from '../core/pageSearch';
+import { createGroundStream } from './groundStream';
 import type * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import type { Config } from '../core/config';
@@ -38,7 +40,10 @@ import { setTerrainTslShadow } from '../render/terrain/terrainMaterialTsl';
 import { createShadowSystem } from '../render/shadow/shadowSystem';
 import { shadowPassesOn } from '../config/realism';
 import { frameRec } from '../debug/frameRec';
+import { HeightGround } from '../player/ground';
+import { createStairsSystem } from '../render/scatter/stairsSystem';
 import { PlayerSystem } from '../player/player';
+import { AudioSystem } from '../audio/audioSystem';
 import { createRtDepthProbe } from '../render/rtHybrid/depthProbeSystem';
 import { createRtTrees } from '../render/rtHybrid/rtTrees';
 import { createForestSystem } from '../render/rtHybrid/forestSystem';
@@ -146,6 +151,8 @@ export function createSystemsWebGpu(
   };
 
   return [
+    // the ground window first: everything below reads the heights it brings
+    createGroundStream(camera, dem),
     // the measured layer means the stored-mean ground colours itself with. The
     // texture arrays it also loads are unused until the ground samples them, but
     // they are the same pack the WebGL path loads and the means must not come from
@@ -154,7 +161,7 @@ export function createSystemsWebGpu(
     bootTimed('materialLib', () => createMaterialLibrary(1, params)),
     // the field bake: the terrain shader's moisture/canopy inputs. Backend-agnostic:
     // it only writes U.uField.
-    bootTimed('fieldLib', () => createFieldLibrary(config.seed, params, dem)),
+    bootTimed('fieldLib', () => createFieldLibrary(config.seed, params, dem, camera)),
     // the rig first: it writes every U slot the sky and the ground read this frame
     bootTimed('light', () => createLightSystem(scene, params)),
     bootTimed('wind', () => createWindSystem(camera, config.seed, params)),
@@ -208,8 +215,11 @@ export function createSystemsWebGpu(
     // R6: WebGPU impostor proof arms only; the normal page has neither system.
     ...(urlParam('heroLod') === '1' ? [createHeroLodSystem()] : []),
     ...(urlParam('impInst') === '1' ? [createImpostorProofSystem(oakDeps)] : []),
+    createStairsSystem(scene, new HeightGround(config.seed, dem?.map ?? null)),
     bootTimed('player', () => new PlayerSystem(camera, config.seed, params,
       SCRIPTED_POSES.includes(config.pose), dem?.map ?? null)),
+    // after the player: it hears this frame's steps
+    new AudioSystem(camera, config.seed, params, dem?.map ?? null),
     // FS2: the SI forest overlay (?forest=1 only). FW1: the lab never boots it,
     // even if a harness leaves forest=1 in the URL - that is the whole point of
     // the mesh-only walk range. The shipped page and SI overlay are unchanged.
@@ -217,9 +227,9 @@ export function createSystemsWebGpu(
       ? [bootTimed('forest', () => createForestSystem(renderer, scene, camera, config, dem))] : []),
     // R4 spike (playbook §7): ?rt=1 only. Proves our compute reads three's depth and writes a
     // storage texture three owns; no visuals, no effect on the default WebGPU path.
-    ...(new URLSearchParams(location.search).get('rt') === '1'
+    ...(new URLSearchParams(pageSearch()).get('rt') === '1'
       ? [bootTimed('rtDepth', () => createRtDepthProbe(renderer, scene, camera as THREE.PerspectiveCamera)),
-         ...(new URLSearchParams(location.search).get('notrees') === '1' ? []
+         ...(new URLSearchParams(pageSearch()).get('notrees') === '1' ? []
            : [bootTimed('rtTrees', () => createRtTrees(scene, camera as THREE.PerspectiveCamera, config, dem))])] : [])
   ];
 }

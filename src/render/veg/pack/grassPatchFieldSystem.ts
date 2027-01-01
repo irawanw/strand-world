@@ -9,6 +9,7 @@
  * How to change safely: GRASSPATCH_V1 owns the grid/cut radii; `?grassimp=N` overrides the
  * cut distance for same-session A/B (0 = the live field, no impostors).
  */
+import { pageSearch } from '../../../core/pageSearch';
 import { rand } from '../../../core/rng';
 import { createHeightField } from '../../../world/height/createField';
 import type { SystemDeps } from '../../../app/systemDeps';
@@ -23,7 +24,7 @@ export const GRASSPATCH_V1 = {
 
 export function createGrassPatchFieldSystem(deps: SystemDeps): System {
   const { scene, camera, config, dem } = deps;
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(pageSearch());
   const rMax = Number(q.get('grassimp')) > 1 ? Number(q.get('grassimp')) : GRASSPATCH_V1.rMax;
   // `?grassMin=N` moves the inner radius for the same-session A/B. Default starts past
   // the live near-grass field (~12 m) so the patch boxes never appear under the camera.

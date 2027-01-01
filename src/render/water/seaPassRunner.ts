@@ -32,7 +32,7 @@ import * as THREE from 'three';
 import { EV, frameRec } from '../../debug/frameRec';
 import { WATER_V1 } from '../../config/water';
 import type { SeaPassContent } from '../../config/waterPasses';
-import { applySeaPassReach, collectSeaPassDynamicHide, seaPassHidden } from '../shared/seaPassHidden';
+import { applySeaPassReach, collectSeaPassDynamicHide, seaPassHidden, seaPassVersion } from '../shared/seaPassHidden';
 import type { GpuPassTimer } from '../../debug/gpuTimer';
 import type { SeaUniforms } from './seaUniforms';
 import type { SeaBuffers } from './sceneBuffers';
@@ -69,6 +69,7 @@ interface SeaPassState {
   refract: THREE.Object3D[];
   reflect: THREE.Object3D[];
   content: SeaPassContent | null;
+  version: number;
   /** Fade of the passes (./seaPassFade.ts), with the last frame's clock and eye. */
   weight: number;
   timeS: number;
@@ -78,15 +79,9 @@ interface SeaPassState {
 const scratchSize = new THREE.Vector2();
 
 function refreshSeaHide(st: SeaPassState, content: SeaPassContent): void {
-  const refract = seaPassHidden(content, 'refraction');
-  const reflect = seaPassHidden(content, 'reflection');
-  if (
-    st.content === content &&
-    st.refract.length === refract.length + 1 &&
-    st.reflect.length === reflect.length + 1
-  ) {
-    return; // neither the knob nor the registry moved
-  }
+  if (st.content === content && st.version === seaPassVersion()) return; // neither the knob nor the registry moved
+  const refract = seaPassHidden(content, 'refraction'), reflect = seaPassHidden(content, 'reflection');
+  st.version = seaPassVersion();
   st.content = content;
   st.refract.length = 1;
   st.reflect.length = 1;
@@ -110,7 +105,7 @@ function sizeBuffers(o: SeaPassOpts): void {
 function passesNear(o: SeaPassOpts): boolean {
   return (
     WATER_V1.enabled &&
-    o.worldDepth.hasWaterNear(o.camera.position.x, o.camera.position.z, WATER_V1.passesRangeM, 0)
+    o.worldDepth.hasWaterNear(o.camera.position.x, o.camera.position.z, WATER_V1.passesRangeM)
   );
 }
 
@@ -145,6 +140,7 @@ function drawReflection(o: SeaPassOpts, st: SeaPassState, reflOn: boolean): void
   if (reflOn) applySeaPassReach(WATER_V1.passesScatterReachM);
   o.buffers.renderReflection({ scene: o.scene, camera: o.camera, seaLevelM: WATER_V1.seaLevelM, enabled: reflOn,
     hide: withDynamic(st.reflect, 'reflection', reflOn) });
+  dynScratch.length = 0; // it must not keep a habitat the player has left
   if (reflOn) applySeaPassReach(null);
   o.gpu?.end();
 }
@@ -169,7 +165,7 @@ export function createSeaPassRunner(o: SeaPassOpts): SeaPassRunner {
   const st: SeaPassState = {
     refract: [o.selfMesh],
     reflect: [o.selfMesh],
-    content: null,
+    content: null, version: -1,
     weight: 0,
     timeS: 0,
     eye: new THREE.Vector3(Infinity, 0, 0)

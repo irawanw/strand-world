@@ -16,7 +16,7 @@
  *  7. `anyWaterNear` is the gate that keeps the sea's draw and its two offscreen
  *     scene passes off the inland poses: false when no water cell is in range, true
  *     when one is, and true where the map cannot answer (open ocean, placeholder) or the
- *     camera is inside `edgeKeepM` of the world border.
+ *     range is wider than the map.
  * How to change safely: 1-3 are the shader's contract (shaders/lib/sea.glsl); if the
  * GLSL changes, these must change with it, and the "CPU twin" claim in both files is
  * what breaks if they do not. */
@@ -263,14 +263,13 @@ describe('anyWaterNear: can the sea be on screen from here (G2)', () => {
    * cell and a toy lattice would pin the wrong distances. */
   const EXTENT = 16000;
   const N = 512;
-  const STEP = EXTENT / (N - 1);
+  const STEP = EXTENT / N;
 
-  /** Dry everywhere but a round lake of one-cell radius centred on (cx, cz): texel `i`
-   * sits at `(i - (N-1)/2) * STEP`, the corner lattice `uWorldDepthTex` samples. */
+  /** Dry everywhere but a round lake of one-cell radius centred on (cx, cz). */
   function lake(cx: number, cz: number): (texel: number) => number {
     return (t: number): number => {
-      const wx = ((t % N) - (N - 1) / 2) * STEP;
-      const wz = (((t / N) | 0) - (N - 1) / 2) * STEP;
+      const wx = ((t % N) + 0.5 - N / 2) * STEP;
+      const wz = (((t / N) | 0) + 0.5 - N / 2) * STEP;
       return Math.hypot(wx - cx, wz - cz) <= STEP ? 5 : -12;
     };
   }
@@ -279,9 +278,8 @@ describe('anyWaterNear: can the sea be on screen from here (G2)', () => {
     x: number,
     z: number,
     rangeM: number,
-    depthAt: (t: number) => number,
-    edgeKeepM = 0
-  ): boolean => anyWaterNear({ x, z, rangeM, extentM: EXTENT, n: N, depthAt, edgeKeepM });
+    depthAt: (t: number) => number
+  ): boolean => anyWaterNear({ x, z, rangeM, extentM: EXTENT, n: N, depthAt });
 
   it('is false on dry ground with water out of range', () => {
     expect(at(0, 0, 1500, lake(6000, 6000))).toBe(false);
@@ -299,22 +297,15 @@ describe('anyWaterNear: can the sea be on screen from here (G2)', () => {
     expect(at(0, 0, 2000, d)).toBe(true);
   });
 
-  it('is true where the map cannot answer: the scan leaves the world square', () => {
-    // The shader assumes DEEP_M past the baked extent, i.e. open ocean, so a gate that
-    // said false here would erase the sea at the edge of the world.
-    expect(at(EXTENT / 2 - 100, 0, 1500, () => -12)).toBe(true);
+  it('wraps: water beyond the texture border is found where the map repeats', () => {
+    const d = lake(-EXTENT / 2 + STEP, 0); // the same texels stand for x = EXTENT / 2 + STEP
+    expect(at(EXTENT / 2 - 500, 0, 1000, d)).toBe(true);
+    expect(at(EXTENT / 2 - 3000, 0, 1000, d)).toBe(false);
+    expect(at(EXTENT + 100, 0, 1000, lake(0, 0))).toBe(true);
   });
 
-  it('keeps the sea near the world border, where the plane is the horizon', () => {
-    // `edgeKeepM` is the MESH's rule: past the border there is no terrain either, so
-    // the plane at sea level is the horizon (the `terrain_edge` pose, 1 900 m inside).
-    const dry = (): number => -12;
-    expect(at(EXTENT / 2 - 3000, 0, 200, dry, 4000)).toBe(true);
-    expect(at(EXTENT / 2 - 4500, 0, 200, dry, 4000)).toBe(false);
-    // The passes pass 0, so the border alone never buys two scene renders.
-    expect(at(EXTENT / 2 - 3000, 0, 200, dry, 0)).toBe(false);
-    // Outside the square the camera is already standing in the ocean.
-    expect(at(EXTENT / 2 + 500, 0, 200, dry, 0)).toBe(true);
+  it('is true when the range is wider than the map', () => {
+    expect(at(0, 0, EXTENT, () => -12)).toBe(true);
   });
 
   it('is true for the one-texel placeholder the renderer holds before the bake', () => {

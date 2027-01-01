@@ -11,6 +11,7 @@
  * other knob kept. The readout shows what the context really has.
  * How to change safely: a new knob needs the perfLook field, its URL arm
  * (core/configArms.ts) and one row in KNOB_PARAMS below. */
+import { pageSearch } from '../core/pageSearch';
 import type GUI from 'lil-gui';
 import type * as THREE from 'three';
 import type { App } from '../app/App';
@@ -34,7 +35,7 @@ const KNOB_PARAMS = [
 
 /** This page's URL with the current knobs and the current spot and hour. */
 function linkFor(app: App, look: PerfLook): string {
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(pageSearch());
   q.delete('perf'); // the explicit values below say everything it would
   q.delete('pose');
   q.set('debug', '1');

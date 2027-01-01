@@ -102,7 +102,8 @@ export function createWaterMaterialTsl(bag: Bag): THREE.Material {
   const mat = new MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide
+    side: THREE.DoubleSide,
+    forceSinglePass: true // else three.js draws it twice, back then front, with two shaders
   });
   mat.name = 'sea.surface.tsl';
   mat.vertexNode = vertex();

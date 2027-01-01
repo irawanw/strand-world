@@ -16,7 +16,8 @@ export type CloudLabFamily =
   | 'mammatus'
   | 'stratocumulus'
   | 'supercell'
-  | 'sea';
+  | 'sea'
+  | 'bank';
 
 export interface CloudLabCloud {
   /** Shader structure() branch. */
@@ -38,6 +39,8 @@ export const CLOUD_LAB_CLOUDS: Readonly<Record<CloudLabFamily, CloudLabCloud>> =
   mammatus: { kind: 4, name: 'Mammatus', span: [21, 9, 21], centre: 2.2, extinction: 19 },
   stratocumulus: { kind: 5, name: 'Stratocumulus', span: [21, 6, 21], centre: 1.1, extinction: 20 },
   supercell: { kind: 6, name: 'Supercell', span: [23, 12, 21], centre: 3.3, extinction: 27 },
+  /** far towers in a row, for a horizon; its own kind number would only repeat cumulus' */
+  bank: { kind: 0, name: 'Cumulus bank', span: [48, 8, 13], centre: 2.4, extinction: 14 },
   sea: { kind: 7, name: 'Sea of clouds', span: [24, 7, 24], centre: 1.3, extinction: 21 }
 };
 

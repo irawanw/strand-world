@@ -25,6 +25,7 @@
  * place, fix cascadeFit.ts and its test, not a constant in this file. Keep the frame free of
  * allocation: the material swap reuses one scratch list, and a shadow pass that allocates per
  * frame is a hitch waiting to happen on the 3060. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import type { System } from '../../app/systems';
@@ -144,7 +145,7 @@ function fitCascade(
  * unparseable it is the config value, so live and golden cannot see it. */
 const SHOOT_STRENGTH = (() => {
   if (typeof location === 'undefined') return null;
-  const raw = new URLSearchParams(location.search).get('shs');
+  const raw = new URLSearchParams(pageSearch()).get('shs');
   // Absent must stay null: Number(null) is 0, which zeroed every real=1 shadow.
   if (raw === null || raw.trim() === '') return null;
   const v = Number(raw);

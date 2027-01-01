@@ -57,7 +57,13 @@ interface ProtoPatch {
 
 let installed = false;
 let checkMode = false;
-const flipNodes = new Set<TexNodeInternals>();
+/** Weakly held: a node goes with its material. */
+const flipNodes = new Set<WeakRef<TexNodeInternals>>(), flipRefs = new WeakMap<TexNodeInternals, WeakRef<TexNodeInternals>>();
+function keepFlip(n: TexNodeInternals): void {
+  if (flipRefs.has(n)) return;
+  const r = new WeakRef(n);
+  flipRefs.set(n, r); flipNodes.add(r);
+}
 const mismatchMaterials: string[] = [];
 let tnMismatch = 0;
 let lastRefreshMs = 0;
@@ -92,7 +98,7 @@ export function refreshTextureFlips(): void {
     return;
   }
   const t0 = performance.now();
-  for (const n of flipNodes) refreshFlip(n);
+  for (const r of flipNodes) { const n = r.deref(); if (n) refreshFlip(n); else flipNodes.delete(r); }
   lastRefreshMs = performance.now() - t0;
 }
 
@@ -140,7 +146,7 @@ export function installTextureNodeFastUpdate(opts?: { check?: boolean }): void {
     if (noMatrix && (this._flipYUniform !== null || builderFlips(builder))) {
       if (this.__tnFlip !== true) {
         this.__tnFlip = true;
-        flipNodes.add(this);
+        keepFlip(this);
       }
     }
     return result;

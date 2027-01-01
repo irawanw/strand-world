@@ -13,12 +13,12 @@
  * How to change safely: the Vite `new URL(...)` pattern must stay literal, it is
  * what bundles the worker as a module worker. */
 import { WorkerAdapter, WorkerPool } from './pool';
-import { makeDemSet } from './demChannel';
+import { followGround, makeDemSet } from './demChannel';
 import type { DepthBake, DepthRequest } from './depthJob';
 import type { DemSource } from '../world/dem/demMap';
 
 export function createDepthPool(dem?: DemSource | null): WorkerPool<DepthBake, never> {
-  return new WorkerPool<DepthBake, never>(
+  const pool = new WorkerPool<DepthBake, never>(
     () =>
       new WorkerAdapter(
         new Worker(new URL('./depth.worker.ts', import.meta.url), { type: 'module' })
@@ -26,6 +26,8 @@ export function createDepthPool(dem?: DemSource | null): WorkerPool<DepthBake, n
     1,
     dem ? makeDemSet(dem.bytes) : null
   );
+  followGround(dem, (msg) => pool.broadcast(msg));
+  return pool;
 }
 
 /** Start one depth bake. The fixed key is the cancellation policy (see header). */

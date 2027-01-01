@@ -123,6 +123,8 @@ export interface TerrainNodeUniforms {
   /** Shading morph (see terrain.frag.glsl): camera world XZ and the ramp start
    * k * node size. uMorph stays the geometry morph the vertex shader uses. */
   uMorphCam: { value: THREE.Vector2 };
+  /** WebGPU only: see terrainMaterialTsl.ts TerrainRefs */
+  uArrive?: { value: number };
   uMorphSplit: { value: number };
   uSkirtH: { value: number };
   /** tile-stream probe: (state 0 baked / 1 never streamed / 2 queued for the

@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { IndirectStorageBufferAttribute } from 'three/webgpu';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { PlantMesh } from './plantMesh';
 import type { PtLod } from './ptBuild';
 
 export interface MergedVariants {
@@ -64,7 +65,7 @@ type Writer = (firstInst: readonly number[], nInst: readonly number[]) => void;
 
 /** Merge every level of nVar variant LOD chains; `attach(level, which, geo)` hooks the indirect
  *  draws onto a bucket geometry that holds that level's merged index (the merged geo or a clone). */
-type Pair = { wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh };
+type Pair = { wood: PlantMesh; leaf: PlantMesh };
 /** write(lv, put): put(k0, v) writes variant v's instances from slot k0 and returns the next free
  *  slot; lv -1 = the shadow-only pair. Returns the total instance count. */
 export interface MergedWriter { write(lv: number, put: (k0: number, v: number) => number): number }

@@ -18,9 +18,9 @@ let cached: URLSearchParams = EMPTY;
 
 /** The only native URL read in this module. */
 function readSearch(): string | null {
-  const w = typeof window === 'undefined' ? undefined : window.location;
+  const w = typeof window === 'undefined' ? undefined : window;
   const l = typeof location === 'undefined' ? undefined : location;
-  const s = w?.search ?? l?.search;
+  const s = w?.__STRAND_QUERY ?? w?.location?.search ?? l?.search;
   return s === undefined ? null : s;
 }
 

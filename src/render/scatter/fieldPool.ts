@@ -11,6 +11,7 @@
  *   BUDGET_STEP_M or a slot was freed - never every frame; claims come from inside the budget
  *   ring only; a pool tree's field impostor carries the signed complement keep.
  * How to change safely: the budget is data (quality.meshBudget); re-bench before raising it. */
+import { pageSearch } from '../../core/pageSearch';
 import type * as THREE from 'three';
 import { initialLod, lodWeights, type LodState } from '../../lod/decider';
 import { FOREST_WALK_LAB } from '../../config/forestWalkLab';
@@ -44,7 +45,7 @@ export interface FieldPoolApi {
 
 /** B1: the mesh-tree budget = pool slots (quality.meshBudget; ?meshBudget=N is the A/B arm). */
 export function meshBudget(): number {
-  const arm = Number(new URLSearchParams(location.search).get('meshBudget') ?? NaN);
+  const arm = Number(new URLSearchParams(pageSearch()).get('meshBudget') ?? NaN);
   return arm > 0 ? arm : FOREST_WALK_LAB.quality.meshBudget;
 }
 

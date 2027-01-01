@@ -22,6 +22,7 @@
  * How to change safely: this file may only answer "which composition's TRAIL is
  * armed". The moment a reader wants a plot, a layer or a look, it belongs in the lab,
  * not here. Names are compositions (`HABITAT_COMPOSITIONS`), not plots. */
+import { pageSearch } from '../../core/pageSearch';
 import { HABITAT_COMPOSITIONS } from './compositions';
 import { habitatLabOn } from '../habitatLab';
 import type { HabitatComposition } from '../../world/habitat/composition';
@@ -65,7 +66,7 @@ export function activeTrailComposition(lab: HabitatComposition | null): HabitatC
 }
 
 if (typeof window !== 'undefined' && typeof window.location?.search === 'string') {
-  const search = window.location.search;
+  const search = pageSearch();
   // The lab, when asked for, is the old URL and keeps its precedence.
   armTrailMode(labQueryFrom(search).on ? null : trailQueryFrom(search));
 }

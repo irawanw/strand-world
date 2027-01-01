@@ -35,6 +35,7 @@ startWorker({
       fail(msg.id, 'aborted');
       return;
     }
+    res.at = dem?.at;
     reply(msg.id, res, [
       res.height.buffer,
       res.heightParent.buffer,

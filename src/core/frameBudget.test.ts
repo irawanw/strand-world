@@ -4,7 +4,7 @@
  * that updates before the loop starts keeps the old per-stream behaviour.
  */
 import { describe, expect, it } from 'vitest';
-import { createFrameBudget } from './frameBudget';
+import { createFrameBudget, SpeedShare } from './frameBudget';
 
 describe('createFrameBudget', () => {
   it('is open before the first beginFrame', () => {
@@ -46,5 +46,16 @@ describe('createFrameBudget', () => {
   it('leaves the floor open before the first beginFrame', () => {
     const b = createFrameBudget();
     expect(b.floorLeft()).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
+describe('SpeedShare', () => {
+  it('is whole up to plain flight and shrinks with speed beyond it', () => {
+    const s = new SpeedShare(80, 0.25), at = (x: number): { x: number; y: number; z: number } => ({ x, y: 0, z: 0 });
+    expect(s.next(at(5000), 0.02)).toBe(1);
+    expect(s.next(at(5001.2), 0.02)).toBe(1); // 60 m/s
+    expect(s.next(at(5004.4), 0.02)).toBeCloseTo(0.5); // 160 m/s
+    expect(s.next(at(9000), 0.02)).toBe(0.25);
+    expect(s.next(at(9000), 0.02)).toBe(1);
   });
 });

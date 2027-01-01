@@ -2,7 +2,7 @@
  * Purpose: the one answer to "how much of this ground is under trees, and which kind of wood".
  * Inputs: the run-length wood map (tools/bake_wood_map.mjs) and its window, or null; WoodRule data; the
  *   point, its height and a seed.
- * Outputs: decodeWoodMap, woodAt (cover 0..1 + type), pickTree (species index from a 0..1 hash).
+ * Outputs: decodeWoodMap, woodAt (cover 0..1 + type), woodTypeAt, pickTree (species index from a 0..1 hash).
  * Invariants: pure and deterministic, no three.js, no config import; every answer depends on the point
  *   alone, so any tile of the world can ask in any order. Survey cells are read with a wobble of one
  *   cell, so a wood's edge never shows the 15.6 m grid.
@@ -44,20 +44,29 @@ function ruleAt(r: WoodRule, x: number, z: number, h: number, seed: number, out:
   const t = (fbm(x / r.outlineM, z / r.outlineM, seed + 501) - cut) / r.edge + 0.5;
   if (t <= 0) return out;
   out.cover = r.canopy * Math.min(1, t);
-  // the stand type: a second noise, flattened to 0..1, walks the types' weights at this height
+  out.type = woodTypeAt(r, x, z, h, seed);
+  return out;
+}
+
+/** Which kind of wood stands here if one does: a second noise, flattened to 0..1, walks the types' weights at this height. */
+export function woodTypeAt(r: WoodRule, x: number, z: number, h: number, seed: number): number {
   let u = 0.5 * (1 + Math.tanh((1.2 * (fbm(x / r.standM, z / r.standM, seed + 977) - r.noiseMean)) / r.noiseSd));
   let total = 0;
   for (const w of r.types) total += at(r.heightM, w, h);
   u *= total;
-  for (let k = 0; k < r.types.length; k++) { u -= at(r.heightM, r.types[k]!, h); if (u < 0) { out.type = k + 1; return out; } }
-  out.type = r.types.length;
-  return out;
+  for (let k = 0; k < r.types.length; k++) { u -= at(r.heightM, r.types[k]!, h); if (u < 0) return k + 1; }
+  return r.types.length;
 }
+
+/** How deep the end of the survey wanders into it, metres. */
+const BORDER_M = 1200;
 
 /** Cover and wood type at a world point; `h` = metres above the sea. `out` is reused by tight loops. */
 export function woodAt(map: WoodMap | null, rule: WoodRule, x: number, z: number, h: number, seed: number,
   out: WoodSample): WoodSample {
-  if (!map || Math.abs(x) >= map.halfM || Math.abs(z) >= map.halfM) return ruleAt(rule, x, z, h, seed, out);
+  // the survey ends along a wandering line, not along the map's straight border
+  const end = map ? map.halfM - BORDER_M * fbm(x / 700, z / 700, seed + 89) : 0;
+  if (!map || Math.abs(x) >= end || Math.abs(z) >= end) return ruleAt(rule, x, z, h, seed, out);
   const cell = (2 * map.halfM) / map.n;
   const wx = x + cell * 2 * (fbm(x / 23, z / 23, seed + 31) - 0.5), wz = z + cell * 2 * (fbm(x / 23, z / 23, seed + 67) - 0.5);
   const i = Math.min(map.n - 1, Math.max(0, Math.floor((wx + map.halfM) / cell)));

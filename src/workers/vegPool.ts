@@ -7,12 +7,12 @@
  * same bytes the terrain pool got - the worker then samples the identical
  * ground. `dem` is read at construction, before any system submits. */
 import { WorkerAdapter, WorkerPool } from './pool';
-import { makeDemSet } from './demChannel';
+import { DECODE_GAP_MS, followGround, makeDemSet } from './demChannel';
 import type { VegCellsResult } from './vegJob';
 import type { DemSource } from '../world/dem/demMap';
 
 export function createVegPool(dem?: DemSource | null): WorkerPool<VegCellsResult> {
-  return new WorkerPool<VegCellsResult>(
+  const pool = new WorkerPool<VegCellsResult>(
     () =>
       new WorkerAdapter(
         new Worker(new URL('./veg.worker.ts', import.meta.url), { type: 'module' })
@@ -20,4 +20,6 @@ export function createVegPool(dem?: DemSource | null): WorkerPool<VegCellsResult
     2,
     dem ? makeDemSet(dem.bytes) : null
   );
+  followGround(dem, (msg) => pool.broadcast(msg, DECODE_GAP_MS));
+  return pool;
 }

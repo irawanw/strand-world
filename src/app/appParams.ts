@@ -180,7 +180,7 @@ export function createAppParams() {
     resident: 0,
     frontier: 0,
     drawn: 0,
-    player: { aglM: 0, slopeDeg: 0, speedMps: 0, flying: false },
+    player: { aglM: 0, slopeDeg: 0, speedMps: 0, flying: false, strides: 0, grounded: true },
     wind: { dirDeg: 0, meanMps: 0, localMps: 0, gust: 0 },
     ocean: { windMps: 0, windDirDeg: 0, bakes: 0, updates: 0, ms: 0 },
     cloudShadow: 0,

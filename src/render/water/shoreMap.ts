@@ -88,6 +88,8 @@ class ShoreMapSystem implements ShoreMap {
   private lastMs = 0;
   private hasCoast = false;
   private seaLevelM = 0;
+  /** The window last asked for. "No coast" is an answer too: inland it holds until the camera moves on. */
+  private asked: { x: number; z: number; size: number; extentM: number } | null = null;
   private extentM: number;
   private readonly pool: ReturnType<typeof createShorePool>;
 
@@ -196,14 +198,14 @@ class ShoreMapSystem implements ShoreMap {
     }
     if (this.pending) return;
     const stale =
-      this.currentIdx < 0 ||
-      t.texelN !== this.current.size ||
-      t.extentM !== this.extentM ||
-      needsRebake(this.current.centreX, this.current.centreZ, camX, camZ, t.rebakeM) ||
+      !this.asked ||
+      t.texelN !== this.asked.size ||
+      t.extentM !== this.asked.extentM ||
+      needsRebake(this.asked.x, this.asked.z, camX, camZ, t.rebakeM) ||
       Math.abs(sea - this.seaLevelM) > SEA_REBAKE_M;
     if (!stale) return;
     this.seaLevelM = sea;
-    this.extentM = t.extentM;
+    this.asked = { x: camX, z: camZ, size: t.texelN, extentM: t.extentM };
     this.pending = true;
     bakeShoreBytes(this.pool, {
       seed: this.seed,
@@ -224,6 +226,7 @@ class ShoreMapSystem implements ShoreMap {
       },
       (err: unknown) => {
         this.pending = false;
+        this.asked = null;
         if (!isCancelled(err)) throw err;
       }
     );

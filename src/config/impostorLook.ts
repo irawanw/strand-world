@@ -10,6 +10,7 @@
  *   x0.95 B -> [1.31,1.32,1.27] so both distances sit within the 8 % bar.
  * Invariants: applied ONLY on the ?far=1 path; the single/hero impostor keeps 0.29 /
  *   (0.66,1,0.42). How to change safely: re-measure both distances, never guess a tint. */
+import { pageSearch } from '../core/pageSearch';
 export const FAR_IMPOSTOR_LOOK = {
   shade: 0.29,
   tint: [1.31, 1.32, 1.27] as const
@@ -41,7 +42,7 @@ export const PT_TREE_IMPOSTOR_SHADE_OLD = 0.66;
  *  is the mesh's leafTint and shade 1. The tuned shades (0.56, a row per species) only matched in one
  *  light: in the shade the far crowns stayed sunlit. ?impOldLight=1 restores them for A/B. */
 const PT_TREE_IMPOSTOR_SHADE_1231 = 0.56;
-const q = (k: string): string | null => typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(k);
+const q = (k: string): string | null => typeof location === 'undefined' ? null : new URLSearchParams(pageSearch()).get(k);
 export function setPtTreeFarLook(u: Record<string, { value: unknown }> | undefined,
   leafTint: readonly [number, number, number], oldShade?: number): void {
   if (!u?.uShade) return;

@@ -25,8 +25,10 @@
 export const GRID = 65;
 
 export interface LodOptions {
-  /** Root node edge in metres (the whole world). */
+  /** Root node edge in metres. */
   worldSizeM: number;
+  /** Lay roots side by side to this distance from the camera; absent = the one root around 0, 0. */
+  reachM?: number;
   /** Smallest node edge, metres (finest vertex step = minSizeM/(GRID-1)). */
   minSizeM: number;
   /** CDLOD split constant: split when dist < k * size. Typical 2.5..3.5. */
@@ -83,8 +85,16 @@ export function traverse(
   out.length = 0;
   next.length = 0;
   const streamed: IsStreamed = isStreamed ?? (() => true);
-  const half = opts.worldSizeM / 2;
-  visit(-half, -half, opts.worldSizeM, 0, camX, camZ, opts, streamed, out, next);
+  const S = opts.worldSizeM, r = opts.reachM;
+  if (r === undefined) { visit(-S / 2, -S / 2, S, 0, camX, camZ, opts, streamed, out, next); return out; }
+  const lo = (c: number): number => Math.floor((c - r) / S + 0.5), hi = (c: number): number => Math.floor((c + r) / S + 0.5);
+  for (let j = lo(camZ); j <= hi(camZ); j++) for (let i = lo(camX); i <= hi(camX); i++) {
+    const x = (i - 0.5) * S, z = (j - 0.5) * S, dx = Math.max(x - camX, 0, camX - x - S), dz = Math.max(z - camZ, 0, camZ - z - S);
+    if (dx * dx + dz * dz > r * r) continue;
+    // the square under the camera always shows; one beyond it waits for its data
+    if (dx + dz > 0 && !streamed(0, x, z, S)) next.push({ level: 0, x, z, size: S, morph: 0, dist: Math.hypot(camX - x - S / 2, camZ - z - S / 2) });
+    else visit(x, z, S, 0, camX, camZ, opts, streamed, out, next);
+  }
   return out;
 }
 

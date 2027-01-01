@@ -19,11 +19,12 @@ interface BackendLike {
   get(o: object): { buffer?: object };
 }
 
-const tracked = new WeakMap<ArrayBufferView, THREE.InstancedMesh>();
+/** The meshes weakly: a matrix array can outlive its mesh in a GPU binding. */
+const tracked = new WeakMap<ArrayBufferView, WeakRef<THREE.InstancedMesh>>();
 
 /** The mesh promises needsUpdate after every matrix change: unchanged matrices are not re-sent. */
 export function trackInstanceMatrix(mesh: THREE.InstancedMesh): void {
-  tracked.set(mesh.instanceMatrix.array as Float32Array, mesh);
+  tracked.set(mesh.instanceMatrix.array as Float32Array, new WeakRef(mesh));
 }
 
 /** What one GPU buffer holds: the first `n` floats of `copy`. */
@@ -52,7 +53,7 @@ export function installUniformUploads(backend: unknown): void {
   const one: Range = { start: 0, count: 0 };
   b.updateBinding = function updateBindingMerged(x: BindingLike): void {
     if (x.isNodeUniformBuffer === true) {
-      const mesh = tracked.get(x.buffer);
+      const mesh = tracked.get(x.buffer)?.deref();
       if (mesh !== undefined) {
         const n = mesh.count * 16;
         if (holds(sent, x, b.get(x).buffer, mesh, n)) return;

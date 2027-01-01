@@ -40,11 +40,11 @@ function texelCentre(i: number, j: number, n: number): [number, number] {
 }
 
 describe('ground field bake', () => {
-  const bake = bakeField(7, N, LOD_V1.worldSizeM);
+  const bake = bakeField(7, N, LOD_V1.worldSizeM).data;
 
   it('is byte-stable per seed and different across seeds', () => {
-    expect(checksum(bakeField(7, N, LOD_V1.worldSizeM))).toBe(checksum(bake));
-    expect(checksum(bakeField(8, N, LOD_V1.worldSizeM))).not.toBe(checksum(bake));
+    expect(checksum(bakeField(7, N, LOD_V1.worldSizeM).data)).toBe(checksum(bake));
+    expect(checksum(bakeField(8, N, LOD_V1.worldSizeM).data)).not.toBe(checksum(bake));
   });
 
   it('reports row progress that ends on the last row', () => {
@@ -121,7 +121,7 @@ describe('ground field bake', () => {
 
   it('bakes within the startup budget at the configured resolution', () => {
     const t0 = performance.now();
-    const full = bakeField(7, SPLAT_V1.render.fieldTexelN, LOD_V1.worldSizeM);
+    const full = bakeField(7, SPLAT_V1.render.fieldTexelN, LOD_V1.worldSizeM).data;
     const ms = performance.now() - t0;
     expect(full.length).toBe(SPLAT_V1.render.fieldTexelN ** 2 * 4);
     // a worker, beside streaming, so it may be slow - but not minutes

@@ -1,23 +1,15 @@
-/* vistaShadeBake.ts - FLY CP1: world-anchored vista crown shade under the near far-shade map.
- * Purpose: the near far-shade map (farShadeMap) recentres on a 256 m walk, so crowns beyond
- *   its 2 km square had no shade until the square jumped onto them (the far-tree shadow pop).
- *   This bake covers the whole world (16384 m at 4 m/px, centre 0,0) and never moves with the
- *   camera; farShadeMap samples it outside the near square and across a wide crossfade band
- *   inside the near square (vistaShade.blend), so a near recentre changes detail only.
- * Inputs: the field culler's sorted FarShadeData (crown origins, ground y, radii), heightAt
- *   for the real sun-depth receiver plane, and the live U.uSunDir; REAL_V1.shadow.vistaShade
- *   (halfM, px, minPx, strength) plus farShade's depthPx/planeSeg/rebakeSunDeg.
- * Outputs: farShadeMap.setVista(...) once at boot and again only when the sun turns past
- *   farShade.rebakeSunDeg; one `[VISTA]` line per bake. `?vistaShade=0` = A/B off;
- *   `?farShade=0` disables both maps.
- * Invariants: never rebakes on camera motion (the no-pop rule). The map method matches the
- *   near map: default `mode: 'real'` uses the shared sun-depth + resolve-plane kit from
- *   farSunBake.ts (`?farShade=splat` uses farShadeBake's crown splat), so the near square
- *   swapping in for the vista changes resolution, not shadow method (acceptance 1).
- * How to change safely: keep halfM = worldSizeM/2 while the map is world-anchored; a larger
- *   world needs a new centre/halfM pair here AND in farShadeMap's sampling (the vista bounds
- *   are uniforms set by setVista). Keep the renderer state save/restore identical to
- *   farSunBake/farShadeBake or the offscreen target leaks the clear colour. */
+/* vistaShadeBake.ts - wide crown shade under the near far-shade map.
+ * Purpose: the near map (farShadeMap) covers 2 km; without this one, crowns beyond it had no shade until
+ *   the square jumped onto them. This map covers the whole forest round the player (16384 m, 4 m a texel);
+ *   farShadeMap samples it outside the near square and across a wide band inside it (vistaShade.blend).
+ * Inputs: ShadeFeed (the forest's trees), heightAt for the receiving plane, the live U.uSunDir;
+ *   REAL_V1.shadow.vistaShade and farShade's depthPx/planeSeg/rebakeSunDeg.
+ * Outputs: farShadeMap.setVista(...), one `[VISTA]` line per bake. `?vistaShade=0`, `?farShade=0` = off.
+ * Invariants: baked when the sun turns past rebakeSunDeg or the forest has moved on, always at a centre on
+ *   the wrapCentre lattice and never while squares are missing; the old map and its bounds stay until the
+ *   new one is drawn. The method is the near map's own (createSunBake; `?farShade=splat` = crown splats).
+ * How to change safely: keep the renderer state save/restore identical to farSunBake/farShadeBake or the
+ *   offscreen target leaks the clear colour. */
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { REAL_V1 } from '../../config/realism';
@@ -25,32 +17,26 @@ import { urlParam } from '../../core/urlQuery';
 import { U } from '../shared/uniforms';
 import { farShadeMap } from './farShadeMap';
 import { createCrownSplat, farTopCamera, renderCrownMap, type FarShadeData } from './farShadeBake';
-import { createSunBake } from './farSunBake';
+import { createSunBake, SEAT_STEP } from './farSunBake';
+import { wrapCentre } from '../../core/wrap';
+import type { ShadeFeed } from '../scatter/shadeFeed';
 
 type Renderer = THREE.WebGLRenderer | WebGPURenderer;
 
-/** Wrap the impostor's per-draw hook (never replace it: the near bake wraps it too) and run
- *  `shoot` once at boot and again only when U.uSunDir turns past farShade.rebakeSunDeg. */
-function bakeOnSunTurn(imp: THREE.Mesh, n: number, shoot: (renderer: Renderer, s: THREE.Vector3) => void): void {
-  const deg = REAL_V1.shadow.farShade.rebakeSunDeg * Math.PI / 180;
-  let baked = false;
-  const lastSun = new THREE.Vector3(Number.NaN, Number.NaN, Number.NaN);
+/** Wrap the impostor's per-draw hook (never replace it: the near bake wraps it too) and run `step`. */
+function everyDraw(imp: THREE.Mesh, step: (renderer: Renderer, camera: THREE.Camera, sun: THREE.Vector3) => void): void {
   const prevHook = imp.onBeforeRender as ((...a: unknown[]) => void) | undefined;
   imp.onBeforeRender = ((...args: unknown[]) => {
     prevHook?.apply(imp, args);
-    const renderer = args[0] as Renderer, s = U.uSunDir.value as THREE.Vector3;
-    if (baked && s.angleTo(lastSun) <= deg) return;
-    lastSun.copy(s);
-    const t0 = performance.now();
-    shoot(renderer, s);
-    console.info(`[VISTA] trees=${n} ms=${(performance.now() - t0).toFixed(1)}`);
-    baked = true;
+    step(args[0] as Renderer, args[2] as THREE.Camera, U.uSunDir.value as THREE.Vector3);
   }) as never;
 }
+const turned = (sun: THREE.Vector3, last: THREE.Vector3): boolean =>
+  !(sun.angleTo(last) <= REAL_V1.shadow.farShade.rebakeSunDeg * Math.PI / 180);
 
 /** Publish a finished vista texture for farShadeMap's sampler. */
-function publishVista(t: THREE.Texture, q: typeof REAL_V1.shadow.vistaShade): void {
-  farShadeMap.setVista(t, new THREE.Vector2(-q.halfM, -q.halfM), q.halfM * 2, q.strength);
+function publishVista(t: THREE.Texture, q: typeof REAL_V1.shadow.vistaShade, cx = 0, cz = 0): void {
+  farShadeMap.setVista(t, new THREE.Vector2(cx - q.halfM, cz - q.halfM), q.halfM * 2, q.strength);
 }
 
 /** Splat-mode vista (`?farShade=splat`): same crown-splat kit as the near splat map. */
@@ -65,7 +51,10 @@ function installSplatVista(imp: THREE.Mesh, data: FarShadeData): void {
     px: vq.px, halfM: vq.halfM, minSunY: q.minSunY, maxStretch: q.maxStretch, edge: q.edge
   });
   let cam: THREE.OrthographicCamera | null = null;
-  bakeOnSunTurn(imp, n, (renderer, s) => {
+  const last = new THREE.Vector3(Number.NaN, Number.NaN, Number.NaN);
+  everyDraw(imp, (renderer, _camera, s) => {
+    if (!turned(s, last)) return;
+    last.copy(s);
     setSun(s);
     cam ??= farTopCamera(renderer, 0, 0, vq.halfM);
     renderCrownMap(renderer, target, scene, cam, 0, 0);
@@ -73,24 +62,43 @@ function installSplatVista(imp: THREE.Mesh, data: FarShadeData): void {
   });
 }
 
-/** Real-mode vista (default): the near map's own sun-depth bake at world map size. */
-function installRealVista(imp: THREE.Mesh, data: FarShadeData,
-  heightAt: (x: number, z: number) => number): void {
-  const q = REAL_V1.shadow.farShade, vq = REAL_V1.shadow.vistaShade;
-  void createSunBake(imp, data, heightAt, {
-    halfM: vq.halfM, depthPx: q.depthPx, planeSeg: q.planeSeg, px: vq.px, fixed: true
+/** Woods come and go every second under a flying player; the far shade follows at this pace, ms. */
+const PACE_MS = 8000;
+
+/** Real-mode vista (default): the near map's own sun-depth bake over the whole forest in reach. Baked when
+ *  the sun turns, and when the forest has moved on; the plane it lands on is moved a slice per frame first,
+ *  and the old map stands (with its own centre) until the new one is drawn. */
+function installRealVista(imp: THREE.Mesh, feed: ShadeFeed, heightAt: (x: number, z: number) => number): void {
+  const q = REAL_V1.shadow.farShade, vq = REAL_V1.shadow.vistaShade, { field } = feed;
+  void createSunBake(imp, feed, heightAt, {
+    halfM: vq.halfM, depthPx: q.depthPx, planeSeg: q.planeSeg, px: vq.px
   }).then((kit) => {
-    bakeOnSunTurn(imp, data.r.length, (renderer, s) => {
-      kit.bake(renderer, 0, 0, s);
-      publishVista(kit.target.texture, vq);
+    const last = new THREE.Vector3(Number.NaN, Number.NaN, Number.NaN);
+    let baked = -1, going = -1, seat = 0, step = Infinity, next = 0, centre: readonly [number, number] = [0, 0];
+    everyDraw(imp, (renderer, camera, s) => {
+      if (going < 0 && field.settled && field.version !== baked && performance.now() >= next) {
+        going = field.version; seat = 0;
+        centre = wrapCentre(centre, camera.position.x, camera.position.z);
+      }
+      if (going >= 0) {
+        const done = kit.seat(centre[0], centre[1], seat, seat + step);
+        seat += step;
+        if (!done) return;
+        step = SEAT_STEP; // the first bake is behind the loading screen, in one go
+      } else if (!turned(s, last)) return;
+      const t0 = performance.now(), n = kit.bake(renderer, centre[0], centre[1], s).casters;
+      publishVista(kit.target.texture, vq, centre[0], centre[1]);
+      last.copy(s);
+      if (going >= 0) { baked = going; going = -1; next = performance.now() + PACE_MS; }
+      console.info(`[VISTA] trees=${n} at ${centre.join(', ')} ms=${(performance.now() - t0).toFixed(1)}`);
     });
   });
 }
 
 /** Install the world-anchored vista bake alongside the near map (called by the field culler). */
-export function installVistaShade(imp: THREE.Mesh, data: FarShadeData,
+export function installVistaShade(imp: THREE.Mesh, feed: ShadeFeed,
   heightAt: (x: number, z: number) => number, splat: boolean): void {
   if (urlParam('farShade') === '0' || urlParam('vistaShade') === '0') return;
-  if (splat) installSplatVista(imp, data);
-  else installRealVista(imp, data, heightAt);
+  if (splat) installSplatVista(imp, feed.snapshot());
+  else installRealVista(imp, feed, heightAt);
 }

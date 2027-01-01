@@ -28,7 +28,9 @@
  * strata, caustics, the water bed tint, cloud shadow, shadow map.
  * How to change safely: change terrain.vert.glsl/terrain.frag.glsl and this file in one
  * commit, then run the three gate poses on both backends (`?clouds=0` on both). */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
+import { BAND_FROM_M } from '../../world/earth/climate';
 import { DEM_V1 } from '../../config/dem';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import {
@@ -67,7 +69,8 @@ import { FAR_SWARD_V1 } from '../../config/ground/farSward';
 import { reliefDyTsl, reliefTiltTsl, reliefVaryingTsl, reliefWeightTsl } from '../tsl/groundReliefTsl';
 import { shorePaint, shoreSampleTsl, shoreSurface, syncShoreTsl } from '../tsl/terrainShoreTsl';
 import { groundTexBlendTsl } from '../tsl/groundTexTsl';
-import { GROUND_SURFACE_ON, groundMeadowTsl, groundSurfaceTsl } from '../tsl/groundSurfaceTsl';
+import { rillColourTsl, rillTsl, farWoodTsl, turfTintTsl } from '../tsl/landLookTsl';
+import { GROUND_SURFACE_ON, groundMeadowTsl, groundSurfaceTsl, landPaintTsl } from '../tsl/groundSurfaceTsl';
 import { soilFieldTsl, soilOpenTsl } from '../tsl/groundSoilTsl';
 import { raggedTsl, splatWarpHTsl, splatWarpSTsl } from '../tsl/noiseTsl';
 import type { TerrainNodeUniforms } from './terrainMaterial';
@@ -165,6 +168,8 @@ export interface TerrainRefs {
   uOrigin: Node<'vec2'>;
   uSize: Node<'float'>;
   uMorph: Node<'float'>;
+  /** 1 = just streamed in: still drawn as its parent (terrainSystem.ts arrival) */
+  uArrive: Node<'float'>;
   uMorphCam: Node<'vec2'>;
   uMorphSplit: Node<'float'>;
   uSkirtH: Node<'float'>;
@@ -180,6 +185,7 @@ export function makeRefs(): TerrainRefs {
     uOrigin: ref<Node<'vec2'>>('uOrigin', 'vec2'),
     uSize: ref<Node<'float'>>('uSize', 'float'),
     uMorph: ref<Node<'float'>>('uMorph', 'float'),
+    uArrive: ref<Node<'float'>>('uArrive', 'float'),
     uMorphCam: ref<Node<'vec2'>>('uMorphCam', 'vec2'),
     uMorphSplit: ref<Node<'float'>>('uMorphSplit', 'float'),
     uSkirtH: ref<Node<'float'>>('uSkirtH', 'float'),
@@ -208,6 +214,10 @@ interface VertexOut {
   tex: Node<'vec2'>;
   /** relief slope x weight (groundReliefTsl), vec2(0) without bumps */
   vRelief: Node<'vec3'>;
+  /** land paint of this tile (world/earth/cover.ts paintAt), coarse but there to the horizon */
+  vPaint: Node<'float'>;
+  /** baked curvature: on the mesh's own lattice, so a varying says the same as a texture read (16 is the limit) */
+  vCurv: Node<'float'>;
 }
 
 /** ---- vertex: terrain.vert.glsl, term for term ---- */
@@ -251,7 +261,9 @@ export function buildVertex(r: TerrainRefs, bumpOn: boolean): VertexOut {
   const vWorld = varying(worldVertex.add(inward.mul(aSkirt.mul(r.uSkirtH))), 'vWorld');
   const vTex = varying(tex, 'vTex');
   const vRelief = varying(bumpOn ? reliefVaryingTsl(worldXZ, reliefWeightTsl(worldXZ, h)) : vec3(0, 0, 1), 'vRelief') as unknown as Node<'vec3'>;
-  return { worldVertex, vWorld, vTex, vViewZ, tex, vRelief };
+  const vPaint = varying(parent.a, 'vPaint');
+  const vCurv = varying(own.a, 'vCurv');
+  return { worldVertex, vWorld, vTex, vViewZ, tex, vRelief, vPaint, vCurv };
 }
 
 /** Signed rim weight + cut-blended normal (terrain.frag.glsl). */
@@ -272,11 +284,7 @@ export function buildNormal(
   const nLow = texRef('uNormalLow', () => vTex);
   const lat = vTex.mul(GRID_N - 1).sub(0.5);
   const far = float(GRID_N - 1).sub(lat);
-  const w0 = clamp(
-    vWorld.xz.sub(r.uMorphCam).length().sub(r.uMorphSplit).div(r.uMorphSplit),
-    0,
-    1
-  );
+  const w0 = max(r.uArrive, clamp(vWorld.xz.sub(r.uMorphCam).length().sub(r.uMorphSplit).div(r.uMorphSplit), 0, 1));
   // signed rim weight on the outermost texel (terrain.frag.glsl: +1 -> parent channel).
   // Masks are `1 - step(0.5, x)` (the WGSL intrinsic): TSL's `select` is an if/else in
   // a flow and cost the fragment its register allocation (see splatTsl.ts's header).
@@ -306,9 +314,7 @@ export function buildNormal(
 
 /** The splat rule blend: curvature, moisture/canopy, ragged borders + warp. */
 export function buildSplat(r: TerrainRefs, v: VertexOut, landSlopeDeg: Node<'float'>) {
-  // curvature: channel a of this node's height lattice (workers/terrainJob.ts), read at
-  // the FRAGMENT uv - the vertex lattice uv is gone here and cannot be reused
-  const curv = texRef('uHeight', () => v.vTex).a;
+  const curv = v.vCurv;
   // the baked moisture/canopy field and the canopy's own slope cut (sampled twice:
   // `.x` for moisture, `.y` for the forest rule)
   const fld = TERRAIN_TSL.field.sample(v.vWorld.xz.mul(TERRAIN_TSL.fieldInv).add(0.5));
@@ -327,8 +333,10 @@ export function buildSplat(r: TerrainRefs, v: VertexOut, landSlopeDeg: Node<'flo
   const ruleSlope = landSlopeDeg
     .add(TERRAIN_TSL.warpA.x.mul(splatWarpSTsl(v.vWorld.xz)))
     .add(TERRAIN_TSL.ragged.x.mul(raggedTsl(v.vWorld.xz, 0, nearM, farM)));
-  const ruleHeight = v.vWorld.y
-    .add(TERRAIN_TSL.warpA.y.mul(smoothstep(SPLAT_V1.warp.heightFadeM[0], SPLAT_V1.warp.heightFadeM[1], v.vWorld.y)).mul(splatWarpHTsl(v.vWorld.xz)))
+  // heights as the home country's bands count them (world/earth/climate.ts bandHeight)
+  const bandY = min(v.vWorld.y, BAND_FROM_M).add(max(v.vWorld.y.sub(BAND_FROM_M), 0).mul(TERRAIN_TSL.place.x));
+  const ruleHeight = bandY
+    .add(TERRAIN_TSL.warpA.y.mul(smoothstep(SPLAT_V1.warp.heightFadeM[0], SPLAT_V1.warp.heightFadeM[1], bandY)).mul(splatWarpHTsl(v.vWorld.xz)))
     .add(TERRAIN_TSL.ragged.y.mul(raggedTsl(v.vWorld.xz, 137, nearM, farM)));
   const ruleCurv = clamp(
     curv.add(TERRAIN_TSL.ragged.z.mul(raggedTsl(v.vWorld.xz, 411, nearM, farM))),
@@ -344,10 +352,11 @@ export function buildSplat(r: TerrainRefs, v: VertexOut, landSlopeDeg: Node<'flo
   // ?terDbg=3: WebGL ?dbg=3 twin - (rule slope / 60, curvature * 0.5 + 0.5, rule moisture).
   const ruleView = vec3(clamp(ruleSlope.div(60), 0, 1), ruleCurv.mul(0.5).add(0.5), ruleMoist);
   // the DEM drainage lines (fieldJob.ts channel b)
-  const soilField = GROUND_SURFACE_ON ? soilFieldTsl(v.vWorld.xz, ruleMoist)
+  const soilField = GROUND_SURFACE_ON ? soilFieldTsl(v.vWorld.xz, ruleMoist).sub(TERRAIN_TSL.place.w)
     .sub(float(1).sub(smoothstep(TERRAIN_TSL.seaLevel.add(2.5), TERRAIN_TSL.seaLevel.add(4.5), v.vWorld.y))) // no earth on the beach
     .toVar() : float(-1);
-  return { ...top, ruleView, ruleMoist, ruleCurv, drain: fld.z, soilField, soil: soilOpenTsl(soilField, landSlopeDeg) };
+  return { ...top, ruleView, ruleMoist, ruleCurv, wood: fld.y, drain: fld.z, paint: landPaintTsl(fld.w, v.vPaint, v.vWorld),
+    soilField, soil: soilOpenTsl(soilField, landSlopeDeg) };
 }
 
 /** ---- fragment: normals, rules, stored-mean colour, light, fog ----
@@ -358,9 +367,11 @@ export function buildSplat(r: TerrainRefs, v: VertexOut, landSlopeDeg: Node<'flo
  * are confined to that function's boundary) and `blendTile` above. A node used twice
  * re-emits its expression, so anything feeding a texture sample goes through a
  * function argument, which is evaluated once at the call site. */
-const TER_DBG = typeof location === 'undefined' ? 0 : Number(new URLSearchParams(location.search).get('terDbg') ?? 0);
+const TER_DBG = typeof location === 'undefined' ? 0 : Number(new URLSearchParams(pageSearch()).get('terDbg') ?? 0);
 function buildFragment(r: TerrainRefs, v: VertexOut, bumpOn: boolean): Node<'vec3'> {
-  const { n, landSlopeDeg } = buildNormal(r, v.vTex, v.vWorld);
+  const { n: meshN, landSlopeDeg } = buildNormal(r, v.vTex, v.vWorld);
+  const rill = rillTsl(v.vWorld, meshN, v.vViewZ, smoothstep(float(0.3), float(0.5), v.vPaint)); // what the mesh is too coarse for
+  const n = normalize(meshN.add(vec3(rill.main.x, 0, rill.main.y).mul(meshN.y)));
   const splat = buildSplat(r, v, landSlopeDeg);
   // Grass cover from the RANKED ids/weights, 1:1 with WebGL's groundGrassCover:
   // the texture's near-only fade gates on this, so rock/bare soil keep their
@@ -373,7 +384,7 @@ function buildFragment(r: TerrainRefs, v: VertexOut, bumpOn: boolean): Node<'vec
   if (TER_DBG === 13) return vec3(float(1).sub(cloudShadowAtTsl(v.vWorld.xz, false, v.vWorld.y)));
   // user 12-30: rocky slopes over the splat's ground (shaders/ground/groundSurface.wgsl)
   const surfOver = GROUND_SURFACE_ON
-    ? groundSurfaceTsl(v.vWorld, n, landSlopeDeg, splat.ruleMoist, splat.drain, splat.ruleCurv, splat.soilField, v.vViewZ, TERRAIN_TSL)
+    ? groundSurfaceTsl(v.vWorld, n, landSlopeDeg, splat.ruleMoist, splat.drain, splat.ruleCurv, splat.soilField, v.vViewZ, splat.paint, TERRAIN_TSL)
     : null;
   // ?terDbg=5: cover of the soil + slope layer, slope / 60, soil field
   if (TER_DBG === 5 && surfOver) return vec3(surfOver.k, landSlopeDeg.div(60), splat.soilField.add(0.5));
@@ -400,7 +411,8 @@ function buildFragment(r: TerrainRefs, v: VertexOut, bumpOn: boolean): Node<'vec
     ? groundMeadowTsl(v.vWorld, gd.mul(float(1).sub(bladeCoverTsl(v.vViewZ, TERRAIN_TSL.bladeCover).mul(MEADOW_FAR_V1.underBlades)))
         .mul(surfOver ? float(1).sub(surfOver.k) : float(1)), TERRAIN_TSL)
     : null;
-  const swarded = meadow ? wetAlbedo.mul(meadow.factor) : wetAlbedo;
+  const turf = mix(vec3(1, 1, 1), turfTintTsl(splat.paint, meshN.y).mul(farWoodTsl(v.vViewZ)), gd);
+  const swarded = (meadow ? wetAlbedo.mul(meadow.factor) : wetAlbedo).mul(turf);
   // groundResolve: the detail normal takes over fully within 8 m, easing to
   // GROUND_NORMAL_DETAIL (0.6) by 40 m, and always scaled by texFade.
   const nDetailK = mix(float(1), float(0.6), smoothstep(float(8), float(40), v.vViewZ)).mul(tex.fade);
@@ -414,7 +426,8 @@ function buildFragment(r: TerrainRefs, v: VertexOut, bumpOn: boolean): Node<'vec
   const micro = tex.nDetail.sub(vec3(0, 1, 0)).mul(nDetailK);
   const splatN = normalize(hN.add(meadow ? micro.add(vec3(meadow.tilt.x, 0, meadow.tilt.y)) : micro));
   const shadedN = surfOver ? normalize(mix(splatN, surfOver.n, surfOver.k)) : splatN;
-  const covered = surfOver ? mix(swarded, surfOver.col, surfOver.k) : swarded;
+  const open = surfOver ? mix(swarded, surfOver.col, surfOver.k) : swarded;
+  const covered = rillColourTsl(open, rill, splat.wood, v.vViewZ);
   const rough = surfOver ? mix(ground.rough, surfOver.rough, surfOver.k) : ground.rough;
   const ao = surfOver ? mix(ground.ao, float(1), surfOver.k) : ground.ao;
   // S3: the shore slope gate is WebGL's `1 - n.y` (terrain.frag.glsl:176), a
@@ -443,6 +456,7 @@ export function bindTemplate(template: MeshBasicNodeMaterial): void {
   bind(template, 'uOrigin', new THREE.Vector2());
   bind(template, 'uSize', 1);
   bind(template, 'uMorph', 0);
+  bind(template, 'uArrive', 0);
   bind(template, 'uMorphCam', new THREE.Vector2());
   bind(template, 'uMorphSplit', 1);
   bind(template, 'uSkirtH', 1);
@@ -462,6 +476,7 @@ export function makeNodeUniforms(mat: MeshBasicNodeMaterial): TerrainNodeUniform
     uOrigin: bind(mat, 'uOrigin', new THREE.Vector2()),
     uSize: bind(mat, 'uSize', 1),
     uMorph: bind(mat, 'uMorph', 0),
+    uArrive: bind(mat, 'uArrive', 0),
     uMorphCam: bind(mat, 'uMorphCam', new THREE.Vector2()),
     uMorphSplit: bind(mat, 'uMorphSplit', 1),
     uSkirtH: bind(mat, 'uSkirtH', 1),

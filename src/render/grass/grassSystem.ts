@@ -48,7 +48,7 @@ import { toneFor } from '../../config/grass/tone';
 
 /** Camera state the rebuild trigger compares against. */
 interface LastRebuild {
-  x: number;
+  x: number; y: number;
   z: number;
   fx: number;
   fz: number;
@@ -164,7 +164,7 @@ export class GrassSystem implements System {
     this.means = new LayerMeans(config.bench);
     this.cache = new GrassPatchCache(cfg, this.probe, this.atlas, this.churn, budget);
     this.bucketer = new GrassBucketer(cfg, this.atlas, moss);
-    this.last = { x: Number.NaN, z: Number.NaN, fx: 0, fz: 1, dx: 0, dy: 0, dz: 1, cellM: cfg.patchM, gen: cfg.resampleGen, enabled: cfg.enabled };
+    this.last = { x: Number.NaN, y: 0, z: Number.NaN, fx: 0, fz: 1, dx: 0, dy: 0, dz: 1, cellM: cfg.patchM, gen: cfg.resampleGen, enabled: cfg.enabled };
   }
 
   /** Bench cost probe: drop the grass from the scene draw; streaming continues. */
@@ -244,7 +244,7 @@ export class GrassSystem implements System {
     const cfg = this.cfg;
     const l = this.last;
     if (Number.isNaN(l.x)) this.dirty = true;
-    else if (Math.hypot(camX - l.x, camZ - l.z) > cfg.rebuildDistM) this.dirty = true;
+    else if (Math.hypot(camX - l.x, this.camera.position.y - l.y, camZ - l.z) > cfg.rebuildDistM) this.dirty = true;
     else if (fwd.x * l.dx + fwd.y * l.dy + fwd.z * l.dz < Math.cos((cfg.rebuildTurnDeg * Math.PI) / 180)) this.dirty = true;
     if (cfg.patchM !== l.cellM || cfg.resampleGen !== l.gen) {
       // the patch grid is part of the key AND of each block's world size
@@ -320,6 +320,7 @@ export class GrassSystem implements System {
     // a still camera must not keep retrying an empty cull forever
     const still = !Number.isNaN(l.x) && Math.hypot(camX - l.x, camZ - l.z) < 0.5 && Math.hypot(fx - l.fx, fz - l.fz) < 1e-3;
     l.x = camX;
+    l.y = this.camera.position.y; // straight down too: from high up no blade is near enough to draw
     l.z = camZ;
     l.fx = fx;
     l.fz = fz;

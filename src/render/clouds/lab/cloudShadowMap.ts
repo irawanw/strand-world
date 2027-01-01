@@ -7,7 +7,8 @@
  * Outputs: one 512x1024 StorageTexture (two stacked 512^2 rgba16float slots,
  * shade in r) + blend/slot uniforms for cloudShadowTsl. Stacking the ping-pong
  * slots in one texture keeps the fragment stage at <= 16 sampled textures.
- * Invariants: each slot covers the WHOLE map extent (the shader's uv is slot-local);
+ * Invariants: each slot covers the WHOLE map extent (the shader's uv is slot-local) around its own
+ *   centre, taken from the eye when its first row is written;
  * only rows [rowStart, rowStart+ROWS_PER_FRAME) of the inactive slot are written;
  * when a full pass completes, active/inactive swap and fade blends 0->1 (inactive
  * -> active) over FADE_FRAMES, and no row is written until the fade ends, so the
@@ -30,10 +31,11 @@ const SIZE = 512;
 const SLOTS = 2;
 const ROWS_PER_FRAME = 16;
 const FADE_FRAMES = 24;
-/** The world is 16.4 km square around the cloud origin (0,0): 10 km covers it plus a
- *  margin at 39 m per texel. 60 km spent 87 % of the 512 px on open sea past the world
- *  edge and left 234 m texels, which blurred every cloud shadow into a faint smear. */
+/** 39 m per texel. A wider map blurs every cloud shadow (60 km: 234 m texels, a faint smear);
+ *  ground past it reads the map mirrored (cloudShadowTsl.ts). */
 const HALF_EXTENT_KM = 10;
+/** The map's middle moves in steps this long, so the far ground's shade stays put between steps. */
+const CENTRE_STEP_M = 2000;
 
 const C = GPUShaderStage.COMPUTE;
 const tex3d = (b: number): GPUBindGroupLayoutEntry =>
@@ -58,13 +60,15 @@ export class CloudShadowMap {
   private active = 0;
   private row = 0;
   private fade = 1;
-  private readonly data = new Float32Array(12);
+  private readonly data = new Float32Array(16);
+  /** World XZ of each slot's middle, m. */
+  private readonly centre = [new THREE.Vector2(), new THREE.Vector2()] as const;
 
   constructor(renderer: WebGPURenderer, res: CloudScreenResources) {
     this.renderer = renderer;
     this.res = res;
     this.device = res.device;
-    this.uBuf = res.device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uBuf = res.device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.layout = res.device.createBindGroupLayout({
       entries: [uni(0), tex3d(1), smp(2), tex3d(5), smp(6), tex3d(7), smp(8),
         uni(10), tex3d(11), smp(12), uni(13), store(14)]
@@ -95,10 +99,12 @@ export class CloudShadowMap {
   blend(): number { return this.fade; }
   /** V offsets of the active and inactive slots (0 or 0.5). */
   slots(): [number, number] { return [this.active * 0.5, (1 - this.active) * 0.5]; }
+  /** Middles of the active and inactive slots. */
+  centres(): [THREE.Vector2, THREE.Vector2] { return [this.centre[this.active]!, this.centre[1 - this.active]!]; }
   halfExtentKm(): number { return HALF_EXTENT_KM; }
 
   /** Refresh ROWS_PER_FRAME rows into the inactive ping-pong texture. */
-  update(worldOrigin: THREE.Vector3, sun: THREE.Vector3, extinction: number): void {
+  update(worldOrigin: THREE.Vector3, sun: THREE.Vector3, extinction: number, eye: THREE.Vector3): void {
     // Finish the cross-fade first: the inactive slot is still on screen until then.
     if (this.fade < 1) { this.fade = Math.min(1, this.fade + 1 / FADE_FRAMES); return; }
     const inactive = 1 - this.active;
@@ -121,10 +127,13 @@ export class CloudShadowMap {
         ]
       });
     }
+    const mid = this.centre[inactive]!;
+    if (this.row === 0) mid.set(Math.round(eye.x / CENTRE_STEP_M), Math.round(eye.z / CENTRE_STEP_M)).multiplyScalar(CENTRE_STEP_M);
     const rows = Math.min(ROWS_PER_FRAME, SIZE - this.row);
     this.data.set([worldOrigin.x, worldOrigin.y, worldOrigin.z, HALF_EXTENT_KM], 0);
     this.data.set([sun.x, sun.y, sun.z, extinction], 4);
     this.data.set([this.row, rows, SIZE, inactive * SIZE], 8);
+    this.data.set([mid.x, mid.y, 0, 0], 12);
     this.device.queue.writeBuffer(this.uBuf, 0, this.data.buffer as ArrayBuffer);
     const enc = this.device.createCommandEncoder();
     const pass = enc.beginComputePass();

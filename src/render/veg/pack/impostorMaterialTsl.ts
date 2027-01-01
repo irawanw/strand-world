@@ -8,6 +8,7 @@
  * cameraViewMatrix * modelWorldMatrix * hitLocal with clip.z/clip.w in 0..1 (no GL *0.5+0.5).
  * Lighting helpers come from the repo's GLSL->TSL generator as approved in the design note.
  * How to change safely: re-shoot the WebGL|WebGPU C4 impostor crop after any edit. */
+import { pageSearch } from '../../../core/pageSearch';
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import * as T from 'three/tsl';
@@ -22,13 +23,13 @@ import { OAK_LAB_V1 } from '../../../config/oakLab';
 import type { AtlasArrays } from './atlasArray';
 import { HERO_V1 } from '../../../config/hero';
 /** Query cache for the two crown-fill A/B knobs (no probe switches shipped). */
-const DBG_Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
+const DBG_Q = typeof location === 'undefined' ? null : new URLSearchParams(pageSearch());
 /** Coarser-mip crown fill for the march (?impFill=n A/B); 0 = the old fine-mip march. */
 const IMP_FILL = (() => { const v = DBG_Q?.get('impFill'); return v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : 2; })();
 /** Sun pass atlas mip: fine enough to keep the leaf gaps (mip 2 filled the crown solid). */
 const SUN_MIP = 1;
 /** Threshold drop per mip level (?impCovLod=k A/B); 0 = the old fixed threshold. */
-const IMP_COV_LOD = (() => { const v = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('impCovLod');
+const IMP_COV_LOD = (() => { const v = typeof location === 'undefined' ? null : new URLSearchParams(pageSearch()).get('impCovLod');
   return v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : 0.5; })();
 
 /** Minimal structural view of a TSL node (the upstream .d.ts is stricter than the runtime). */
@@ -399,7 +400,7 @@ function finish(mat: MeshBasicNodeMaterial, bag: Record<string, THREE.IUniform>,
 
 /** Convert ONE impostor material. The caller installs the returned mesh's sync hook. */
 export function impostorTslMaterial(src: THREE.ShaderMaterial): THREE.ShaderMaterial {
-  const bag = src.uniforms as Record<string, THREE.IUniform>, probe = new URLSearchParams(location.search);
+  const bag = src.uniforms as Record<string, THREE.IUniform>, probe = new URLSearchParams(pageSearch());
   const albedoTex = bag.uAlbedo?.value as THREE.Texture, normalTex = bag.uNormal?.value as THREE.Texture;
   if (probe.get('impFlip') === '0') { albedoTex.flipY = false; normalTex.flipY = false; }
   uAlbedo = Q.texture(albedoTex);

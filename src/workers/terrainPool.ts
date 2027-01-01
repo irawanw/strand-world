@@ -7,7 +7,7 @@
  * How to change safely: the Vite `new URL(...)` pattern must stay literal —
  * it makes the worker bundle as a module worker. */
 import { WorkerAdapter, WorkerPool } from './pool';
-import { makeDemSet } from './demChannel';
+import { DECODE_GAP_MS, followGround, makeDemSet } from './demChannel';
 import type { ChunkResult } from './terrainJob';
 import type { DemSource } from '../world/dem/demMap';
 
@@ -17,7 +17,7 @@ import type { DemSource } from '../world/dem/demMap';
 export function createTerrainPool(dem?: DemSource | null): WorkerPool<ChunkResult> {
   const cores = globalThis.navigator?.hardwareConcurrency ?? 4;
   const size = Math.max(2, Math.min(8, cores - 1));
-  return new WorkerPool<ChunkResult>(
+  const pool = new WorkerPool<ChunkResult>(
     () =>
       new WorkerAdapter(
         new Worker(new URL('./terrain.worker.ts', import.meta.url), { type: 'module' })
@@ -25,4 +25,6 @@ export function createTerrainPool(dem?: DemSource | null): WorkerPool<ChunkResul
     size,
     dem ? makeDemSet(dem.bytes) : null
   );
+  followGround(dem, (msg) => pool.broadcast(msg, DECODE_GAP_MS));
+  return pool;
 }

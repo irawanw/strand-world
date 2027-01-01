@@ -4,8 +4,8 @@
  * Without it the far sea is assumed `DEEP_M` everywhere, so a coast 1-3 km out gets full
  * swell energy on top of what the shore map damps, and it shows as a white fringe of
  * over-steep waves along the distant shoreline.
- * The map is static: the height field does not move, so one bake at boot answers for the
- * whole session.
+ * The map wraps round the player (core/wrap.ts): baked at boot, when they leave its middle and when the
+ * ground window slides.
  * Inputs: the world seed, the elevation window, the edge length (the quadtree
  * root, `LOD_V1.worldSizeM`), the texel edge, and `WATER_V1.seaLevelM` every frame.
  * Outputs: two uniforms (`uWorldDepthTex` R16F, `uWorldDepthExtent`), `hasWaterNear`
@@ -14,18 +14,15 @@
  * Invariants: exactly one bake in flight; the extent uniform is published with the bytes
  * it belongs to; the texture starts as one texel of `DEEP_M`, which is what the shader
  * assumed before this map existed - so a bake that never lands reproduces the open-ocean
- * assumption exactly rather than flattening the far sea. The lattice is the CORNER
- * convention (`uv = xz / extent + 0.5`, texels at the edges of the world square), the
- * same one `world/depth/depthField.ts` bakes and `sea.glsl` samples.
- * `hasWaterNear` answers TRUE until the first bake lands and whenever the scan window
- * leaves the world square: the same safe error as the placeholder texel above (draw the
- * sea rather than erase it), and the alternative would hide the coast for the first
- * frames of a session. After that it is exact to one lattice cell and cached per cell,
+ * assumption exactly rather than flattening the far sea. Texel centres sit on
+ * the frame's own lattice (`uv = xz / extent + 0.5`, repeating).
+ * `hasWaterNear` answers false until the first bake lands (behind the loading screen): far from water nothing of the sea
+ * is ever built. After that it is exact to one lattice cell and cached per cell,
  * so the scan (a few thousand half-decodes at 1.5 km) happens once per cell crossed.
  * How to change safely: 512 texels over 16 km is a 32 m cell, far finer than the 600 m
  * swell this only has to damp; making it finer costs one height evaluation per texel on
- * a worker at boot, and the sea's look does not need it. If the world ever grows past
- * `LOD_V1.worldSizeM`, this map and `depthSample`'s uv must change together. */
+ * a worker at boot, and the sea's look does not need it. */
+import { wrapCentre } from '../../core/wrap';
 import * as THREE from 'three';
 import { floatToHalf, halfToFloat } from '../../core/half';
 import { isCancelled } from '../../workers/pool';
@@ -46,16 +43,11 @@ export interface WorldDepthUniforms {
 export interface WorldDepth {
   uniforms: WorldDepthUniforms;
   /** Kick the one bake (and re-kick it if the sea line moved). */
-  update(seaLevelM: number): void;
+  update(seaLevelM: number, x?: number, z?: number): void;
   /** True when the sea can be on screen at all from (x, z): some texel within `rangeM`
-   * holds water, OR the camera is within `edgeKeepM` of the world square - past that
-   * border there is no terrain either and the sea plane IS the horizon. Answers true
-   * until the world map has baked (the open-ocean assumption) and when the scan window
-   * runs past the square, which the map cannot answer. Cached per lattice cell,
-   * so the scan costs nothing in the steady state. The mesh passes `edgeKeepM` (the fog
-   * range); the two offscreen passes pass 0, because a horizon 2 km out is not worth two
-   * scene renders. */
-  hasWaterNear(x: number, z: number, rangeM: number, edgeKeepM?: number): boolean;
+   * holds water. Answers false until the map has baked. Cached per lattice cell, so the scan costs
+   * nothing in the steady state. */
+  hasWaterNear(x: number, z: number, rangeM: number): boolean;
   info(): { bakes: number; lastMs: number; pending: boolean };
   dispose(): void;
 }
@@ -69,6 +61,9 @@ class WorldDepthSystem implements WorldDepth {
   private bakes = 0;
   private lastMs = 0;
   private seaLevelM = 0;
+  private centre: readonly [number, number] = [0, 0];
+  /** the ground window slid: the far part of the square has finer ground now */
+  private moved = false;
   private texelLoaded = 0;
   private loadedExtentM: number;
   /* The "can the sea be on screen at all" answer, cached per lattice cell the camera
@@ -78,7 +73,7 @@ class WorldDepthSystem implements WorldDepth {
    * meets the infinite plane y = seaLevel within 4 km, which it always does when the
    * camera looks downhill. Water exists only where this map is positive, so one scan of
    * a 32 m lattice answers for the camera.
-   * One entry per (rangeM, edgeKeepM) pair: the mesh and the passes ask with different
+   * One entry per rangeM: the mesh and the passes ask with different
    * numbers every frame, and a single slot would miss on every other call. */
   private readonly waterCache = new Map<string, { cx: number; cz: number; answer: boolean }>();
   // Frame 1: one texel of the open-ocean depth - exactly what the shader assumed before
@@ -93,6 +88,7 @@ class WorldDepthSystem implements WorldDepth {
     private readonly texelN: number
   ) {
     this.pool = createDepthPool(dem);
+    dem?.onSlide?.(() => { this.moved = true; });
     this.loadedExtentM = extentM;
     this.texture = WorldDepthSystem.newTexture(new Uint16Array([floatToHalf(DEEP_M)]), 1);
     U.uWorldDepthTex.value = this.texture;
@@ -106,12 +102,14 @@ class WorldDepthSystem implements WorldDepth {
   /** One R16F depth texture: one channel, metres of water, no mip chain. */
   private static newTexture(data: Uint16Array, n: number): THREE.DataTexture {
     const t = new THREE.DataTexture(data, n, n, THREE.RedFormat, THREE.HalfFloatType);
-    return configureBakedTile(t);
+    configureBakedTile(t);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; // the map wraps round the player (core/wrap.ts)
+    return t;
   }
 
   /** The lattice walk is the unit-tested pure `anyWaterNear`; this only decodes the
    * halfs the texture holds. */
-  private scanWater(x: number, z: number, rangeM: number, edgeKeepM: number): boolean {
+  private scanWater(x: number, z: number, rangeM: number): boolean {
     const data = this.texture.image.data as Uint16Array | undefined;
     if (!data || data.length < this.texelLoaded * this.texelLoaded) return true;
     return anyWaterNear({
@@ -120,22 +118,25 @@ class WorldDepthSystem implements WorldDepth {
       rangeM,
       extentM: this.loadedExtentM,
       n: this.texelLoaded,
-      depthAt: (t) => halfToFloat(data[t]!),
-      edgeKeepM
+      depthAt: (t) => halfToFloat(data[t]!)
     });
   }
 
-  update(sea: number): void {
+  update(sea: number, x = 0, z = 0): void {
     if (this.disposed || this.pending) return;
-    const stale = this.texelLoaded === 0 || Math.abs(sea - this.seaLevelM) > SEA_REBAKE_M;
+    const centre = wrapCentre(this.centre, x, z);
+    const stale = this.moved || centre !== this.centre || this.texelLoaded === 0 || Math.abs(sea - this.seaLevelM) > SEA_REBAKE_M;
     if (!stale) return;
+    this.centre = centre;
+    this.moved = false;
     this.seaLevelM = sea;
     this.pending = true;
     bakeDepth(this.pool, {
       seed: this.seed,
       seaLevelM: sea,
-      centreX: 0,
-      centreZ: 0,
+      centreX: centre[0],
+      centreZ: centre[1],
+      wrap: true,
       extentM: this.extentM,
       n: this.texelN
     }).then(
@@ -163,15 +164,15 @@ class WorldDepthSystem implements WorldDepth {
     );
   }
 
-  hasWaterNear(x: number, z: number, rangeM: number, edgeKeepM = 0): boolean {
-    if (this.texelLoaded === 0) return true; // the open-ocean assumption: deep everywhere
-    const cell = this.loadedExtentM / (this.texelLoaded - 1);
+  hasWaterNear(x: number, z: number, rangeM: number): boolean {
+    if (this.texelLoaded === 0) return false; // not known yet: the sea's shaders are the dearest to build
+    const cell = this.loadedExtentM / this.texelLoaded;
     const cx = Math.round(x / cell);
     const cz = Math.round(z / cell);
-    const key = `${rangeM}|${edgeKeepM}`;
+    const key = `${rangeM}`;
     const hit = this.waterCache.get(key);
     if (hit && hit.cx === cx && hit.cz === cz) return hit.answer;
-    const answer = this.scanWater(x, z, rangeM, edgeKeepM);
+    const answer = this.scanWater(x, z, rangeM);
     this.waterCache.set(key, { cx, cz, answer });
     return answer;
   }

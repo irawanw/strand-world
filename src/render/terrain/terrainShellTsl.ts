@@ -15,6 +15,7 @@
  * layers keep where tip x grassWeight x band >= k (k = layer height fraction).
  * How to change safely: tunables in config/ground/farShells.ts; if the vertex
  * normal sampling ever disagrees with the terrain's, fix buildNormal, once. */
+import { pageSearch } from '../../core/pageSearch';
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import {
@@ -32,7 +33,7 @@ import type { TerrainNodeUniforms } from './terrainMaterial';
 
 /** The per-node uniform slots a shell clone shares VALUES with its terrain node. */
 const SHARED_KEYS = [
-  'uOrigin', 'uSize', 'uMorph', 'uMorphCam', 'uMorphSplit', 'uSkirtH', 'uCamXZ', 'uEdgeBlend',
+  'uOrigin', 'uSize', 'uMorph', 'uArrive', 'uMorphCam', 'uMorphSplit', 'uSkirtH', 'uCamXZ', 'uEdgeBlend',
   'uHeight', 'uHeightParent', 'uNormalFull', 'uNormalMid', 'uNormalLow'
 ] as const;
 
@@ -49,7 +50,7 @@ export interface TerrainShellTemplateTsl {
 }
 
 const SHELL_DBG = typeof location === 'undefined' ? 0
-  : Number(new URLSearchParams(location.search).get('gshDbg') ?? 0);
+  : Number(new URLSearchParams(pageSearch()).get('gshDbg') ?? 0);
 
 export function createTerrainShellTemplate(opts: { shells: number; heightM: number }): TerrainShellTemplateTsl {
   const refs = makeRefs();

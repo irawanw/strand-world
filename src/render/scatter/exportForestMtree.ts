@@ -3,20 +3,21 @@
  * Inputs: SOTM wood geometry, the LeafInstance list that placed the stand crown, blade config.
  * Output: chunked base64 .mtree bytes on window.__FOREST_MTREE (like bakeMain's dump).
  * The pack builder lives in family-neutral rtlab/si to keep the SCALE_ARCHITECTURE guard green. */
+import { pageSearch } from '../../core/pageSearch';
 import type * as THREE from 'three';
 import type { OakLeaf3d } from '../../config/oakLab';
 import type { LeafPlacement } from '../../rtlab/si/forestMtreeExport';
 
 export async function publishForestMtree(wood: THREE.BufferGeometry, items: readonly LeafPlacement[],
   blade: OakLeaf3d, barkIndex?: THREE.BufferAttribute): Promise<void> {
-  const mode = new URLSearchParams(location.search).get('exportmtree');
+  const mode = new URLSearchParams(pageSearch()).get('exportmtree');
   if (mode !== '1' && mode !== 'stamped') return;
   const [{ writeMtree }, { siContractMtree }, { stampedOakMtree }] = await Promise.all([
     import('../../rtlab/si/mtree'), import('../../rtlab/si/forestMtreeExport'), import('./forestMtree')
   ]);
   // X8 rebake: ?exportmtree=stamped uses the SAME stamped crown geometry the stand draws,
   // instead of the leaf-template + one-xform-per-leaf contract whose bake had a flat top.
-  const qs = new URLSearchParams(location.search);
+  const qs = new URLSearchParams(pageSearch());
   const step = Math.max(1, Number(qs.get('leafStep') ?? 1));
   const minY = qs.has('leafMinY') ? Number(qs.get('leafMinY')) : -Infinity;
   const one = mode === 'stamped' && barkIndex
