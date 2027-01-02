@@ -81,7 +81,7 @@ export function createTraveller(app: App): Traveller {
     const home = to.home && baked, o = home ? { x: 0, z: 0 } : SPOTS[spot++ % SPOTS.length]!;
     const bytes = home ? await fetch(DEM_V1.url).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }) : undefined;
     let stand: Stand = { x: o.x, y: 0, z: o.z, yaw: 0, pitch: 0 };
-    await moveGround(g!, home ? to : geoAt(to, -o.x, -o.z), { cx: o.x, cz: o.z }, bytes, () => {
+    await moveGround(g!, home ? to : geoAt(to, -o.x, -o.z), { cx: o.x + (to.stand?.x ?? 0), cz: o.z + (to.stand?.z ?? 0) }, bytes, () => {
       DEM_V1.window = home ? homeWindow : 'place';
       const near = famousNear(to), here = { name: near?.name, x: o.x + (near?.x ?? 0), z: o.z + (near?.z ?? 0) };
       openStairs(here.name, here);

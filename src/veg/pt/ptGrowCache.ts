@@ -72,7 +72,7 @@ function loaderGone(): Promise<void> {
   });
 }
 /** Writes run one per STORE_GAP_MS after the load: ~10-50 MB each, they slowed a first visit's boot. */
-const STORE_GAP_MS = 400;
+const STORE_GAP_MS = 1500;
 let writes: Promise<unknown> = Promise.resolve();
 
 export function storeGrow(key: string, reply: unknown): void {

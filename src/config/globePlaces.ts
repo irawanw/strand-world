@@ -29,3 +29,7 @@ export const GLOBE_PLACES: readonly GlobePlace[] = [
 /** The address of a place: nothing for the one a plain link opens at. */
 export const addressOf = (p: Pick<GlobePlace, 'lat' | 'lon' | 'home' | 'start'>): string =>
   p.start ? '' : p.home ? '?at=home' : `?at=${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
+
+/** The scouted stand of the place a link names; null for any other spot on Earth. */
+export const standNear = (at: { lat: number; lon: number }): PlaceStand | null =>
+  GLOBE_PLACES.find((p) => Math.hypot(p.lat - at.lat, p.lon - at.lon) < 1e-3)?.stand ?? null;

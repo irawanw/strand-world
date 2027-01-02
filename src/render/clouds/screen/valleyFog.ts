@@ -59,10 +59,12 @@ export function shoreMap(device: GPUDevice): { readonly tex: GPUTexture; update(
 const N = 256;
 /** Value noise of `cells` x `cells` with smooth joints, tiling. */
 function octave(cells: number, seed: number): (u: number, v: number) => number {
-  const r = (i: number, j: number): number => {
-    const s = Math.sin((((i % cells) + cells) % cells) * 127.1 + (((j % cells) + cells) % cells) * 311.7 + seed) * 43758.5453;
+  // worked out once a joint: the texels ask for each of them thousands of times
+  const joint = Float64Array.from({ length: cells * cells }, (_, k) => {
+    const s = Math.sin((k % cells) * 127.1 + Math.floor(k / cells) * 311.7 + seed) * 43758.5453;
     return s - Math.floor(s);
-  };
+  });
+  const r = (i: number, j: number): number => joint[(j % cells) * cells + (i % cells)]!;
   const e = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
   return (u, v) => {
     const x = u * cells, y = v * cells, i = Math.floor(x), j = Math.floor(y), s = e(x - i), t = e(y - j);

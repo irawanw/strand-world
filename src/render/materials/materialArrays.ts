@@ -301,10 +301,11 @@ function encodeSrgb(c: number): number {
 /** sRGB byte -> linear light: the inverse of `encodeSrgb`, and of the shader's own
  * decode. A mean has to be taken in the space the light is computed in, so the far
  * average colour matches what the sampled texels would have given. */
-function decodeSrgb(byte: number): number {
+const LINEAR = Float64Array.from({ length: 256 }, (_, byte) => {
   const v = byte / 255;
   return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-}
+});
+const decodeSrgb = (byte: number): number => LINEAR[byte]!;
 
 /** The per-layer MEAN surface, measured off the bytes the GPU was given: linear
  * albedo in rgb and ambient occlusion in `a`, roughness in the parallel array.

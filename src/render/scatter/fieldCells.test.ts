@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { LivePack } from './fieldCells';
+import { CellTable, LivePack } from './fieldCells';
 import { fieldOfRecords, ForestField } from './forestField';
 import { sortBlock, type TreeBlock } from '../../world/scatter/treeBlocks';
 import { IMPOSTOR_DENSITY, impostorKeepAt } from '../../config/habitat/compositions/oakWoodland';
@@ -80,6 +80,24 @@ describe('field cells', () => {
       expect(drawn).toBe(dst);
       for (let id = 0; id < n; id++) expect(pack.indexOf(id)).toBe(at.get(id) ?? -1);
     }
+  });
+});
+
+describe('a young wood', () => {
+  it('is written behind the grown ones, and growing touches nothing before it', () => {
+    const w = wood(3000, 20000), field = fieldOfRecords(w.records, w.layer), { table } = field, n = field.cap;
+    place(field);
+    const live = { o: new Float32Array(n * 3), y: new Float32Array(n), s: new Float32Array(n), l: new Float32Array(n), k: new Float32Array(n) };
+    const pack = new LivePack(table, field.cellOf, field.base, live), list = table.collect(frustumAt(0, 0, 0.3), 0, 0, 9e7), full = pack.pack(list, 0, 0);
+    const slot = CellTable.slotOf(list[0]!);
+    table.share[slot] = 0.3;
+    const some = pack.pack(list, 0, 0), { solid } = pack, before = live.o.slice(0, solid * 3);
+    expect(solid).toBeLessThan(some);
+    expect(some).toBeLessThan(full);
+    table.share[slot] = 1;
+    expect(pack.packYoung()).toBe(full);
+    expect(live.o.slice(0, solid * 3)).toEqual(before);
+    for (const ci of list) expect(pack.indexOf(table.start[ci]!)).toBeGreaterThanOrEqual(0);
   });
 });
 

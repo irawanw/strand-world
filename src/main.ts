@@ -13,6 +13,10 @@ import { installSoundButton } from './ui/soundButton';
 import { AudioSystem } from './audio/audioSystem';
 import { createTraveller } from './app/travel';
 import { applyDetailRings, setGrassBladeMaxM, DETAIL_RINGS } from './config/detailRings';
+import { startEarly } from './core/early';
+import { loadMaterialArrays } from './render/materials/materialArrays';
+import { loadRockAssets } from './render/scatter/rockAssets';
+import { loadCells } from './render/clouds/lab/cloudLabCells';
 import { GRASS_V1 } from './config/grass';
 import { syncDetailUniforms } from './render/terrain/cutsUniform';
 import { applyHorizonRuleFlowers } from './lod/horizonRule';
@@ -53,7 +57,11 @@ applyHorizonRuleFlowers(FORBS_V1.fade.farM, [NEAR_HEAD_V1, NEAR_HEAD_DANDELION_V
 // the entry point waits once - a ~2 MB same-origin fetch plus an integer decode,
 // ~10 ms locally, well inside the 8 s first-frame budget.
 // The loading bar's worker comes up in the same wait: boot blocks the page right after.
-const [dem] = await Promise.all([loadDem(), attachLoadingScreen(document.body).running]);
+const opening = loadDem();
+startEarly('materials', loadMaterialArrays);
+startEarly('rocks', loadRockAssets);
+startEarly('cloudCells', loadCells);
+const [dem] = await Promise.all([opening, attachLoadingScreen(document.body).running]);
 // `App.create` is async because the WebGPU renderer needs `await init()`; the
 // WebGL path just resolves immediately.
 const app = await App.create(config, dem);

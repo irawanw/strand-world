@@ -74,7 +74,7 @@ function crest(l: StairLine, side: number, reach: number, groundAt: HeightAt): T
 /** A wooden terrace: boards on posts. */
 function terrace(out: Boxes, d: Deck): void {
   const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(d.fx, d.fz));
-  const long = DECK.aheadM + DECK.behindM, slab = 0.12, post = 9;
+  const long = DECK.aheadM + DECK.behindM, slab = 0.12, post = 13;
   const mid = (DECK.aheadM - DECK.behindM) / 2;
   const board = 0.2, n = Math.round((DECK.halfWideM * 2) / board);
   for (let i = 0; i < n; i++) {

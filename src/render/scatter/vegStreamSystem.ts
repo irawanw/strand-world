@@ -72,6 +72,8 @@ export interface VegKindSpec<A extends { dispose(): void }, M extends { dispose(
   afterUpdate?: () => void;
   load(deps: VegDeps): Promise<A>;
   materials(a: A): M;
+  /** Called once for every mesh of the kind. */
+  onMesh?: (mesh: THREE.Mesh) => void;
   sizes(a: A): ModelSize[];
   modelCount(a: A): number;
   /** TE1 (planner 07:25 decision 1): variants PER SPECIES, species-major - the prefix
@@ -195,6 +197,7 @@ export class VegStreamSystem<A extends { dispose(): void }, M extends { dispose(
     const ib = new THREE.InstancedInterleavedBuffer(data, INSTANCE_STRIDE);
     const geo = vegBucketGeometry(src, ib);
     const mesh = new THREE.Mesh(geo, src.material);
+    this.spec.onMesh?.(mesh);
     mesh.frustumCulled = false;
     mesh.visible = false;
     mesh.matrixAutoUpdate = false;

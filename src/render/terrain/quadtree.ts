@@ -53,6 +53,10 @@ export interface LodNode {
 /** Streaming predicate: is this node's height/normal data on the GPU? */
 export type IsStreamed = (level: number, x: number, z: number, size: number) => boolean;
 
+/** Level metres from a point to the nearest spot of a node. */
+export const nearestM = (n: { x: number; z: number; size: number }, x: number, z: number): number =>
+  Math.hypot(Math.max(n.x - x, 0, x - n.x - n.size), Math.max(n.z - z, 0, z - n.z - n.size));
+
 /** Geomorph ramp: 0 at the split distance, 1 one split-distance further. */
 export function morphFactor(dist: number, size: number, k: number): number {
   const split = k * size;

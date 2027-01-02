@@ -1,60 +1,41 @@
 /* scatterMaterialTsl.ts - WebGPU twin of the scanned-rock material. Purpose:
- * every rock set keeps its own albedo/normal/ARM triple, so each set gets its
- * OWN generated module instance (a TSL uniform node belongs to one module and
- * cannot hold six different textures at once). The GLSL factory still owns the
- * uniform bags - this file only swaps the program.
+ * every rock set keeps its own albedo/normal/ARM triple but all sets draw with ONE
+ * shader: their materials share one node graph, and the three texture nodes are
+ * pointed at a mesh's own pictures right before it is drawn (bindings belong to
+ * the draw, so the picture last set is the one it keeps). The GLSL factory still
+ * owns the uniform bags - this file only swaps the program.
  * Inputs: loadRockAssets() output; the shared bag U (inside the GLSL factory).
- * Outputs: the same ScatterMaterialSet shape, plus sync() for per-frame nodes and
- * depthFor() - the colourless twin the sun's shadow passes swap in.
+ * Outputs: the same ScatterMaterialSet shape, plus sync() for per-frame nodes,
+ * bindPictures() for a mesh's draw and depthFor() - the colourless twin the sun's
+ * shadow passes swap in.
  * Invariants: u* names and values come from createScatterMaterials(), so a
- * knob edit reaches both backends. The rock program is generated from
+ * knob edit reaches both backends. Only the PICTURES may differ between sets: plain
+ * uniforms reach the card once a frame. The rock program is generated from
  * scatter.{vert,frag}.glsl with the real or live defines, never retyped. The
  * depth twin uses a SHADOW_PASS variant: it keeps the dissolve but samples no
  * shadow map, because sampling the depth map being written is a WebGPU error.
  * How to change safely: re-shoot the rock plates after a .glsl or define edit. */
 import * as THREE from 'three';
 import { Fn, vec4 } from 'three/tsl';
-import type { Node } from 'three/webgpu';
+import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
 import { urlParam } from '../../core/urlQuery';
-import * as R0 from '../../shaders/scatter.vert.glsl?tsl&variant=rock0';
-import * as D0 from '../../shaders/scatter.vert.glsl?tsl&variant=rock0depth';
-import * as R1 from '../../shaders/scatter.vert.glsl?tsl&variant=rock1';
-import * as D1 from '../../shaders/scatter.vert.glsl?tsl&variant=rock1depth';
-import * as R2 from '../../shaders/scatter.vert.glsl?tsl&variant=rock2';
-import * as D2 from '../../shaders/scatter.vert.glsl?tsl&variant=rock2depth';
-import * as R3 from '../../shaders/scatter.vert.glsl?tsl&variant=rock3';
-import * as D3 from '../../shaders/scatter.vert.glsl?tsl&variant=rock3depth';
-import * as R4 from '../../shaders/scatter.vert.glsl?tsl&variant=rock4';
-import * as D4 from '../../shaders/scatter.vert.glsl?tsl&variant=rock4depth';
-import * as R5 from '../../shaders/scatter.vert.glsl?tsl&variant=rock5';
-import * as D5 from '../../shaders/scatter.vert.glsl?tsl&variant=rock5depth';
-import * as L0 from '../../shaders/scatter.vert.glsl?tsl&variant=rock0live';
-import * as DL0 from '../../shaders/scatter.vert.glsl?tsl&variant=rock0livedepth';
-import * as L1 from '../../shaders/scatter.vert.glsl?tsl&variant=rock1live';
-import * as DL1 from '../../shaders/scatter.vert.glsl?tsl&variant=rock1livedepth';
-import * as L2 from '../../shaders/scatter.vert.glsl?tsl&variant=rock2live';
-import * as DL2 from '../../shaders/scatter.vert.glsl?tsl&variant=rock2livedepth';
-import * as L3 from '../../shaders/scatter.vert.glsl?tsl&variant=rock3live';
-import * as DL3 from '../../shaders/scatter.vert.glsl?tsl&variant=rock3livedepth';
-import * as L4 from '../../shaders/scatter.vert.glsl?tsl&variant=rock4live';
-import * as DL4 from '../../shaders/scatter.vert.glsl?tsl&variant=rock4livedepth';
-import * as L5 from '../../shaders/scatter.vert.glsl?tsl&variant=rock5live';
-import * as DL5 from '../../shaders/scatter.vert.glsl?tsl&variant=rock5livedepth';
+import * as REAL from '../../shaders/scatter.vert.glsl?tsl&variant=rock0';
+import * as REAL_DEPTH from '../../shaders/scatter.vert.glsl?tsl&variant=rock0depth';
+import * as LIVE from '../../shaders/scatter.vert.glsl?tsl&variant=rock0live';
+import * as LIVE_DEPTH from '../../shaders/scatter.vert.glsl?tsl&variant=rock0livedepth';
 import type { RockAssets } from './rockAssets';
 import {
   createScatterMaterials, type ScatterMaterialSet
 } from './scatterMaterial';
-import { makeHeadTsl, type HeadTslMaterial, type PairModule } from '../shared/nodeMaterialTsl';
+import { makeHeadTsl, type PairModule } from '../shared/nodeMaterialTsl';
 
-const REAL = [R0, R1, R2, R3, R4, R5] as unknown as PairModule[];
-const LIVE = [L0, L1, L2, L3, L4, L5] as unknown as PairModule[];
-const REAL_DEPTH = [D0, D1, D2, D3, D4, D5] as unknown as PairModule[];
-const LIVE_DEPTH = [DL0, DL1, DL2, DL3, DL4, DL5] as unknown as PairModule[];
+/** What differs from set to set (scatterMaterial.ts ScatterUniforms). */
+const PICTURES = ['uAlbedo', 'uNormalMap', 'uArm'] as const;
 
 export interface ScatterTslSet extends ScatterMaterialSet {
   /** Rebind every module's uniform nodes after the systems wrote U this frame. */
   sync(): void;
-  /** The colourless twin for one main material, for the sun's depth passes. */
+  /** The colourless twin of every main material, for the sun's depth passes. */
   depthFor(main: THREE.Material): THREE.Material;
 }
 
@@ -64,40 +45,41 @@ const silhouette = (pair: PairModule): Node => Fn(() => {
   return vec4(0, 0, 0, 1);
 })();
 
-/** One module per texture set; the module list has headroom over the six sets
- * the bake manifest ships, so adding a set needs no generator change. */
+/** Draw `mesh` with the pictures of its own rock set. */
+export function bindPictures(mesh: THREE.Mesh): void {
+  const pictures = (mesh.material as THREE.Material).userData.pictures as (() => void) | undefined;
+  if (pictures) mesh.onBeforeRender = pictures;
+}
+
 export function createScatterMaterialsTsl(assets: RockAssets): ScatterTslSet {
   const base = createScatterMaterials(assets);
-  const glsl = [...base.materials.values()];
+  const glsl = [...base.materials.entries()];
   const real = urlParam('real') === '1';
-  const modules = real ? REAL : LIVE;
-  const depthModules = real ? REAL_DEPTH : LIVE_DEPTH;
-  const made: HeadTslMaterial[] = [];
-  const depthOf = new Map<THREE.Material, THREE.Material>();
-  let i = 0;
-  for (const [asset, material] of base.materials) {
-    if (i >= modules.length) break;
-    const pair = modules[i]!;
-    const depthPair = depthModules[i]!;
-    i++;
-    const m = makeHeadTsl('scatter.rock.tsl', pair, material.uniforms as never,
-      { side: THREE.FrontSide });
-    made.push(m);
-    base.materials.set(asset, m.material);
-    // Same bag (so the dissolve follows the colour pass), different module: no
-    // compare-sampler fetch while the shadow map is bound as a render target.
-    const d = makeHeadTsl('scatter.rock.depth.tsl', depthPair, material.uniforms as never,
-      { side: THREE.FrontSide, fragOverride: silhouette(depthPair) });
-    d.material.colorWrite = false;
-    made.push(d);
-    depthOf.set(m.material, d.material);
+  const pair = (real ? REAL : LIVE) as unknown as PairModule;
+  const depthPair = (real ? REAL_DEPTH : LIVE_DEPTH) as unknown as PairModule;
+  const bag = glsl[0]![1].uniforms as never;
+  const main = makeHeadTsl('scatter.rock.tsl', pair, bag, { side: THREE.FrontSide });
+  // Same bag (so the dissolve follows the colour pass), different module: no
+  // compare-sampler fetch while the shadow map is bound as a render target.
+  const depth = makeHeadTsl('scatter.rock.depth.tsl', depthPair, bag,
+    { side: THREE.FrontSide, fragOverride: silhouette(depthPair) });
+  depth.material.colorWrite = false;
+  const graph = main.material as unknown as MeshBasicNodeMaterial;
+  const nodes = PICTURES.map((k) => [k, pair[k] as { value: unknown }] as const);
+  for (const [asset, own] of glsl) {
+    const m = new MeshBasicNodeMaterial({ side: THREE.FrontSide, fog: false });
+    m.name = graph.name;
+    m.vertexNode = graph.vertexNode;
+    m.colorNode = graph.colorNode;
+    const u = own.uniforms as Record<string, { value: unknown }>;
+    Object.assign(m, { uniforms: u });
+    Object.assign(m.userData, graph.userData, { pictures: () => { for (const [k, n] of nodes) n.value = u[k]!.value; } });
+    base.materials.set(asset, m as unknown as THREE.ShaderMaterial);
+    own.dispose(); // GLSL programs are never drawn here
   }
-  for (const g of glsl) g.dispose(); // GLSL programs are never drawn here
   return {
     ...base,
-    sync() { for (const m of made) m.sync(); },
-    depthFor(main: THREE.Material): THREE.Material {
-      return depthOf.get(main) ?? main;
-    }
+    sync() { main.sync(); depth.sync(); },
+    depthFor: () => depth.material
   };
 }

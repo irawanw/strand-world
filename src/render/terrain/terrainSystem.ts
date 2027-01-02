@@ -25,7 +25,7 @@ import { pageSearch } from '../../core/pageSearch';
 import { wasDrawn } from '../drawWhenBuilt';
 import { fineCovers, sameLand } from '../../world/earth/groundWindow';
 import * as THREE from 'three';
-import { traverse, type LodNode } from './quadtree';
+import { nearestM, traverse, type LodNode } from './quadtree';
 import { buildNodeTemplate } from './nodeGeometry';
 import { createTerrainMaterialTsl, syncTerrainTsl, type TerrainTemplateTsl } from './terrainMaterialTsl';
 import type { TerrainNodeUniforms } from './terrainMaterial';
@@ -65,6 +65,9 @@ export interface TerrainRenderer {
  * longer instead of culling visible ground. */
 const GLOBAL_MIN_Y = HEIGHT_V1.seaFloorM;
 const GLOBAL_MAX_Y = HEIGHT_V1.plainsMaxM + HEIGHT_V1.mountainMaxM + HEIGHT_V1.detailAmpM;
+
+/** Draw order of the ground: after every solid thing (0), before the sea (1). */
+const GROUND_ORDER = 0.5;
 
 export class TerrainSystem implements System {
   readonly name = 'terrain';
@@ -132,6 +135,7 @@ export class TerrainSystem implements System {
       this.fineU.uFineAmp!.value = 1;
       this.fineMesh = new THREE.Mesh(buildNodeTemplate(n).geometry, fine.mat);
       this.fineMesh.name = 'terrain.nearBump';
+      this.fineMesh.renderOrder = GROUND_ORDER;
       this.fineMesh.frustumCulled = false;
       this.fineMesh.visible = false;
       scene.add(this.fineMesh);
@@ -300,21 +304,20 @@ export class TerrainSystem implements System {
       e.lastUsed = this.frame;
       // rim blend: 1 on an edge whose neighbour is one level coarser
       const blend = edgeBlendFor(n, this.partIndex);
-      e.blend[0] = blend[0];
-      e.blend[1] = blend[1];
-      e.blend[2] = blend[2];
-      e.blend[3] = blend[3];
+      for (let i = 0; i < 4; i++) e.blend[i] = blend[i]!;
       e.u.uEdgeBlend.value.set(e.blend[0], e.blend[1], e.blend[2], e.blend[3]);
       this.diag.addSeam(key, n, e, cx, cz);
       if (!this.onScreen(n, key)) continue; // resident but off-view: hidden
       this.setNodeUniforms(n, e, nowMs);
       e.mesh.visible = true;
+      // all tiles sit at the origin, so three cannot sort them: near before far and behind what stands on
+      // them, or whole hillsides are shaded and then covered (11 % of a frame at Bromo's viewpoint)
+      const nearM = nearestM(n, cx, cz);
+      e.mesh.renderOrder = GROUND_ORDER + nearM * 1e-6;
       // PT.14 CP1: the fur shells ride the same node, only inside the far band
       // (nearest point within bandOut, farthest at/past bandIn - the shader
       // fades both edges, this test just skips hopeless draws).
       if (e.shell) {
-        const dxN = Math.max(n.x - cx, 0, cx - (n.x + n.size));
-        const dzN = Math.max(n.z - cz, 0, cz - (n.z + n.size));
         const dxF = Math.max(Math.abs(n.x - cx), Math.abs(n.x + n.size - cx));
         const dzF = Math.max(Math.abs(n.z - cz), Math.abs(n.z + n.size - cz));
         // PT.14 CP2: skip nodes under ~40 px on screen - fur there is invisible
@@ -322,7 +325,7 @@ export class TerrainSystem implements System {
         const distC = Math.hypot(n.x + n.size / 2 - cx, n.z + n.size / 2 - cz);
         const px = n.size * (this.renderer.domElement.height * 0.5)
           / Math.max(1, distC * Math.tan(this.camera.fov * Math.PI / 360));
-        e.shell.visible = Math.hypot(dxN, dzN) <= FAR_SHELL_V1.bandOutM[1]
+        e.shell.visible = nearM <= FAR_SHELL_V1.bandOutM[1]
           && Math.hypot(dxF, dzF) >= FAR_SHELL_V1.bandInM[0]
           && px >= 40;
         if (e.shell.visible) this.shellShown++;

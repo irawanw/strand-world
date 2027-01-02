@@ -25,12 +25,12 @@ export interface PlaceScene {
     readonly turbidity: number; readonly rayleigh: number; readonly mie: number; readonly skyK: number; readonly latitudeDeg: number };
   /** a staircase up a slope: foot and about where the crest is, and how far a railing runs along the crest each way */
   readonly stairs?: { readonly foot: readonly [number, number]; readonly top: readonly [number, number]; readonly railM: number };
-  /** trees that frame the view from the terrace: species, degrees right of its look, metres away, metres tall; no other within clearM */
+  /** trees that frame the view from the terrace: species, degrees right of its look, metres away, metres tall; no other tree and no rock within clearM */
   readonly grove?: { readonly clearM: number; readonly trees: readonly (readonly [string, number, number, number])[] };
   /** soft high cloud: share of the sky, the unit direction (x, z) it thins out towards, height of its base */
   readonly high?: { readonly share: number; readonly clearTo: readonly [number, number]; readonly y: number };
-  /** a terrace to stand on where the slope is too steep: its middle and the way it looks */
-  readonly deck?: { readonly x: number; readonly z: number; readonly yaw: number };
+  /** a terrace to stand on where the slope is too steep: its middle, the way it looks, and how high it stands over the ground behind it */
+  readonly deck?: { readonly x: number; readonly z: number; readonly yaw: number; readonly liftM: number };
 }
 export const PLACE_SCENES: Readonly<Record<string, PlaceScene>> = {
   'Mount Bromo, Indonesia': {
@@ -43,7 +43,7 @@ export const PLACE_SCENES: Readonly<Record<string, PlaceScene>> = {
     air: { haze: 0.14, sun: [1.76, 1.4, 1], fill: 1.05, turbidity: 1.2, rayleigh: 0.44, mie: 0.0005, skyK: 0.0245, latitudeDeg: -8 },
     stairs: { foot: [75, -392], top: [45, -262], railM: 55 },
     high: { share: 0.75, clearTo: [0.93, 0.36], y: 7600 },
-    deck: { x: -204, z: -4226, yaw: 3.017 },
+    deck: { x: -204, z: -4226, yaw: 3.017, liftM: 3.9 },
     grove: { clearM: 24, trees: [
       ['cantigi', -33, 12, 10], ['cantigi', -39, 15, 12], ['youngSheOak', -25, 20, 11.5],
       ['cantigi', -3, 13, 6.5], ['cantigi', 4, 16, 8.5], ['redCrown', 9, 14, 7.5], ['cantigi', 15, 16, 9],

@@ -39,7 +39,8 @@ import { setCloudScreenHook, type CloudScreenHook } from '../../post/postSystemW
 import { CloudScreenWebGpu } from '../screen/cloudScreenWebGpu';
 import type { Params } from '../../../app/params';
 import { urlParam } from '../../../core/urlQuery';
-import cellsUrl from './cells.dat?url';
+import { loadCells } from './cloudLabCells';
+import { takeEarly } from '../../../core/early';
 const CELLS_BYTES = 96 ** 3 * 4;
 const LIGHT_COS_THRESHOLD = Math.cos((1 * Math.PI) / 180);
 function mapSize(config: Config, screenPass: boolean): [number, number] {
@@ -107,9 +108,7 @@ class CloudLabSystem implements System {
   /** Fetch the Cloud Lab noise tile once; the device owns its GPU maps. */
   private async load(): Promise<void> {
     try {
-      const response = await fetch(cellsUrl);
-      if (!response.ok) throw new Error(`noise tile HTTP ${response.status}`);
-      const cells = new Uint8Array(await response.arrayBuffer());
+      const cells = await takeEarly('cloudCells', loadCells);
       if (cells.length !== CELLS_BYTES) throw new Error(`noise tile is ${cells.length} bytes, expected ${CELLS_BYTES}`);
       if (this.disposed) return;
       this.device.setCells(cells);

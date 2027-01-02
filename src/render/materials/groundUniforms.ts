@@ -47,13 +47,14 @@ let tipsTex: THREE.DataTexture | null = null;
 function tipsTexture(): THREE.DataTexture {
   if (tipsTex) return tipsTex;
   const n = 512;
-  const tex = new THREE.DataTexture(bakeTipsTile(n), n, n, THREE.RedFormat);
+  const bytes = new Uint8Array(n * n), tex = new THREE.DataTexture(bytes, n, n, THREE.RedFormat);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  tex.needsUpdate = true;
+  // baked in the wait for the first ground: done here it held up the start of that wait
+  setTimeout(() => { bytes.set(bakeTipsTile(n)); tex.needsUpdate = true; });
   tipsTex = tex;
   return tex;
 }

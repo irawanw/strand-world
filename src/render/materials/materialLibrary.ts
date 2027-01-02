@@ -38,6 +38,7 @@ import {
   loadMaterialArrays,
   type MaterialArrays
 } from './materialArrays';
+import { takeEarly } from '../../core/early';
 import { U } from '../shared/uniforms';
 
 /* The per-SLICE measured means of the pack that is live, kept for readers that
@@ -92,7 +93,7 @@ class MaterialLibrarySystem implements System {
     private readonly maxAnisotropy: number,
     private readonly params: Params
   ) {
-    this.ready = loadMaterialArrays()
+    this.ready = takeEarly('materials', loadMaterialArrays)
       .then((a) => this.publish(a))
       .catch((e: unknown) => {
         const reason = e instanceof Error ? e.message : String(e);

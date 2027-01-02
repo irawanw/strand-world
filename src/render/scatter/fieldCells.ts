@@ -46,6 +46,8 @@ export class CellTable {
   /** share of its trees each slot may draw now, 0..1 (a new block grows in) */
   readonly share: Float32Array;
   gen = 0;
+  /** goes up whenever other trees move into the slot */
+  private readonly rev: Int32Array;
   private readonly box: Float64Array;
   private readonly near: Int32Array;
   private readonly supBox: Float64Array;
@@ -59,7 +61,7 @@ export class CellTable {
     this.start = new Int32Array(n); this.count = new Int32Array(n);
     this.box = new Float64Array(n * 6); this.near = new Int32Array(n * 8).fill(-1);
     this.supBox = new Float64Array(slots * SUPERS * 6); this.supOn = new Uint8Array(slots * SUPERS);
-    this.share = new Float32Array(slots).fill(1);
+    this.share = new Float32Array(slots).fill(1); this.rev = new Int32Array(slots);
   }
 
   static slotOf(cell: number): number { return Math.floor(cell / CELLS); }
@@ -75,7 +77,7 @@ export class CellTable {
   /** Put a block into a slot: `starts` of its cells (treeBlocks.ts) counted from id `base`; ground height by id. */
   set(slot: number, bx: number, bz: number, starts: Uint32Array, base: number, groundY: (id: number) => number, treeM: number): void {
     const { box, supBox, supOn } = this, c0 = slot * CELLS, s0 = slot * SUPERS;
-    this.slotAt.set(slotKey(bx, bz), slot);
+    this.slotAt.set(slotKey(bx, bz), slot); this.rev[slot]!++;
     for (let k = s0; k < s0 + SUPERS; k++) { supOn[k] = 0; supBox.fill(Infinity, k * 6, k * 6 + 3); supBox.fill(-Infinity, k * 6 + 3, k * 6 + 6); }
     for (let lx = 0; lx < SIDE; lx++) for (let lz = 0; lz < SIDE; lz++) {
       const l = lx * SIDE + lz, c = c0 + l, o = c * 6, x = (bx * SIDE + lx) * CELL_M, z = (bz * SIDE + lz) * CELL_M;
@@ -158,12 +160,13 @@ export class CellTable {
     return miss;
   }
 
-  /** PT.8h H1 repack key: checksum over (cell, distance bucket) in list order. */
+  /** PT.8h H1 repack key: checksum over (cell, whose trees stand there, distance bucket) in list order. */
   checksum(ex: number, ez: number, bucketM: number): number {
     let sig = this.list.length;
     for (const ci of this.list) {
       const dx = this.cx[ci]! - ex, dz = this.cz[ci]! - ez;
-      sig = (Math.imul(sig, 31) + Math.imul(ci + 1, 7) + Math.floor(Math.sqrt(dx * dx + dz * dz) / bucketM)) | 0;
+      const who = Math.imul(ci + 1, 7) + Math.imul(this.rev[CellTable.slotOf(ci)]!, 65537);
+      sig = (Math.imul(sig, 31) + who + Math.floor(Math.sqrt(dx * dx + dz * dz) / bucketM)) | 0;
     }
     return sig;
   }
@@ -187,27 +190,47 @@ export class LivePack {
     this.at = new Int32Array(n); this.drawnOf = new Int32Array(n); this.stamp = new Int32Array(n);
   }
 
+  /** Cells of young woods, packed last: while they grow, only the tail from `solid` on is written again. */
+  private readonly young: number[] = [];
+  solid = 0;
+  private ex = 0;
+  private ez = 0;
+  private density: DensityRow = IMPOSTOR_DENSITY;
+
   /** Copy each listed cell's PREFIX - keep(camera distance to the cell centre) of its trees, survivors
    *  scaled by sqrt(1/keep) clamped. Returns the drawn count. */
   pack(list: readonly number[], ex: number, ez: number, density: DensityRow = IMPOSTOR_DENSITY): number {
-    const { keep, table: t } = this, gen = ++this.gen, { o: bo, y: by, s: bs, l: bl } = this.base;
-    const { o: lo, y: ly, s: ls, l: ll, k: lk } = this.live, room = lk.length;
+    const { young, table: t } = this;
+    this.gen++; this.ex = ex; this.ez = ez; this.density = density;
+    young.length = 0;
     let dst = 0;
-    for (const ci of list) {
-      const s = t.start[ci]!, count = t.count[ci]!, d = Math.sqrt((t.cx[ci]! - ex) ** 2 + (t.cz[ci]! - ez) ** 2);
-      const kp = density.keep ? density.keep(d) : impostorKeepAt(d), grown = t.share[CellTable.slotOf(ci)]!;
-      const full = kp >= 1 ? count : Math.max(1, Math.ceil(count * kp));
-      const n = Math.min(grown >= 1 ? full : Math.floor(full * grown), room - dst), e = s + n;
-      const comp = kp < 1 ? Math.min(density.scaleCap, Math.sqrt(1 / kp)) : 1;
-      // most cells hold a few trees: a plain loop beats creating five array views per cell
-      for (let p = s, q = dst; p < e; p++, q++) {
-        lo[q * 3] = bo[p * 3]!; lo[q * 3 + 1] = bo[p * 3 + 1]!; lo[q * 3 + 2] = bo[p * 3 + 2]!;
-        ly[q] = by[p]!; ls[q] = bs[p]! * comp; ll[q] = bl[p]!; lk[q] = keep[p]!;
-      }
-      this.at[ci] = dst; this.drawnOf[ci] = n; this.stamp[ci] = gen;
-      dst += n;
-    }
+    for (const ci of list) if (t.share[CellTable.slotOf(ci)]! < 1) young.push(ci); else dst = this.put(ci, dst);
+    this.solid = dst;
+    return this.packYoung();
+  }
+
+  /** The young woods of the last pack again, at their present share. Returns the drawn count. */
+  packYoung(): number {
+    let dst = this.solid;
+    for (const ci of this.young) dst = this.put(ci, dst);
     return dst;
+  }
+
+  private put(ci: number, dst: number): number {
+    const { keep, table: t, density, ex, ez } = this, { o: bo, y: by, s: bs, l: bl } = this.base;
+    const { o: lo, y: ly, s: ls, l: ll, k: lk } = this.live, room = lk.length;
+    const s = t.start[ci]!, count = t.count[ci]!, d = Math.sqrt((t.cx[ci]! - ex) ** 2 + (t.cz[ci]! - ez) ** 2);
+    const kp = density.keep ? density.keep(d) : impostorKeepAt(d), grown = t.share[CellTable.slotOf(ci)]!;
+    const full = kp >= 1 ? count : Math.max(1, Math.ceil(count * kp));
+    const n = Math.min(grown >= 1 ? full : Math.floor(full * grown), room - dst), e = s + n;
+    const comp = kp < 1 ? Math.min(density.scaleCap, Math.sqrt(1 / kp)) : 1;
+    // most cells hold a few trees: a plain loop beats creating five array views per cell
+    for (let p = s, q = dst; p < e; p++, q++) {
+      lo[q * 3] = bo[p * 3]!; lo[q * 3 + 1] = bo[p * 3 + 1]!; lo[q * 3 + 2] = bo[p * 3 + 2]!;
+      ly[q] = by[p]!; ls[q] = bs[p]! * comp; ll[q] = bl[p]!; lk[q] = keep[p]!;
+    }
+    this.at[ci] = dst; this.drawnOf[ci] = n; this.stamp[ci] = this.gen;
+    return dst + n;
   }
 
   /** The live instance drawing tree `id`, or -1 while it is culled or thinned out. */

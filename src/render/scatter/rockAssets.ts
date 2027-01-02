@@ -149,24 +149,23 @@ export async function loadRockAssets(
   const manifest: unknown = await manRes.json();
   if (!isRockManifest(manifest)) throw new RockAssetError('rock manifest is not a v1 manifest');
 
-  const [byName0, byName1] = await Promise.all([
-    parseGlb(root, manifest.lod0),
-    parseGlb(root, manifest.lod1)
-  ]);
-
-  const sets = new Map<string, RockTextureSet>();
-  const modelSet = async (def: RockModelDef): Promise<RockTextureSet> => {
-    const cached = sets.get(def.asset);
-    if (cached) return cached;
+  const sets = new Map<string, Promise<RockTextureSet>>();
+  const loadSet = async (def: RockModelDef): Promise<RockTextureSet> => {
     const [albedo, normal, arm] = await Promise.all([
       loadMap(new URL(`${ROCK_DIR}/${def.albedo}`, root), true, anisotropy),
       loadMap(new URL(`${ROCK_DIR}/${def.normal}`, root), false, anisotropy),
       loadMap(new URL(`${ROCK_DIR}/${def.arm}`, root), false, anisotropy)
     ]);
-    const set: RockTextureSet = { asset: def.asset, albedo, normal, arm };
-    sets.set(def.asset, set);
-    return set;
+    return { asset: def.asset, albedo, normal, arm };
   };
+  // every picture on its way at once: one set after the other was 2 s of the loading screen
+  for (const def of manifest.models) if (!sets.has(def.asset)) sets.set(def.asset, loadSet(def));
+  const [byName0, byName1, pictures] = await Promise.all([
+    parseGlb(root, manifest.lod0),
+    parseGlb(root, manifest.lod1),
+    Promise.all(sets.values())
+  ]);
+  const setOf = new Map(pictures.map((s) => [s.asset, s]));
 
   const models: RockModel[] = [];
   let tris0 = 0;
@@ -180,12 +179,12 @@ export async function loadRockAssets(
           `- re-run tools/fetch_models.mjs`
       );
     }
-    models.push({ def, lod: [geo0, geo1], set: await modelSet(def) });
+    models.push({ def, lod: [geo0, geo1], set: setOf.get(def.asset)! });
     tris0 += def.tris0;
     tris1 += def.tris1;
   }
 
-  const textures = [...sets.values()].flatMap((s) => [s.albedo, s.normal, s.arm]);
+  const textures = pictures.flatMap((s) => [s.albedo, s.normal, s.arm]);
   const geometries = [...byName0.values(), ...byName1.values()];
   return {
     manifest,

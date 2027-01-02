@@ -116,13 +116,14 @@ async function subsampledCovThr(renderer: THREE.WebGLRenderer, targetA: THREE.We
   return covThr;
 }
 
-/** Draw every hemi-oct frame into its cell of the bound target (H1 loop: the
- * caller cleared once; no per-cell clear). On WebGPU a render target's
+/** Draw the hemi-oct frames from number `from` on into their cells of the bound target until the clock reads
+ * `until`; returns the next frame to draw (H1 loop: the caller cleared once; no per-cell clear). On WebGPU a render target's
  * viewport/scissor come from target.viewport/scissor (renderer.setViewport
  * only moves the canvas), so the cell rect is set on the target itself. */
 function renderAtlasFrames(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget,
-  scene: THREE.Scene, cam: THREE.OrthographicCamera, centre: THREE.Vector3, dist: number, cell: number): void {
-  for (let fi = 0; fi < GRID * GRID; fi++) {
+  scene: THREE.Scene, cam: THREE.OrthographicCamera, centre: THREE.Vector3, dist: number, cell: number, from: number, until: number): number {
+  for (let fi = from; fi < GRID * GRID; fi++) {
+    if (performance.now() >= until) return fi;
     const gx = fi % GRID, gy = Math.floor(fi / GRID);
     const f = frameDir(gx, gy, GRID);
     cam.position.copy(centre).addScaledVector(f, dist);
@@ -136,6 +137,7 @@ function renderAtlasFrames(renderer: THREE.WebGLRenderer, target: THREE.WebGLRen
   }
   target.viewport.set(0, 0, target.width, target.height);
   target.scissorTest = false;
+  return GRID * GRID;
 }
 
 /** Assemble the LoadedPack-shaped object mountFieldImpostor consumes. */
@@ -219,7 +221,7 @@ function makeBakeMaterials(barkTex: THREE.Texture, leafTex: THREE.Texture) {
   return { barkMap, leafMap, leafGain, woodAlb, leafAlb, normalMat, auxWood, auxLeaf };
 }
 /** One material set for every bake: its shaders build once, each bake only points the two texture
- *  nodes at its own maps (safe: a bake sets them and draws all its frames without an await). */
+ *  nodes at its own maps (safe: bakes run one after the other). */
 let bakeMats: ReturnType<typeof makeBakeMaterials> | null = null;
 /** three frees a shader with its last user, so the newest bake's meshes live until the next bake. */
 let kept: THREE.Mesh[] = [];
@@ -250,10 +252,28 @@ export interface BakeOpts {
   leafGain?: number | undefined;
 }
 
-/** Bake the PT L0 atlas on the WebGPU renderer. Null on any failure. */
-export async function bakePtImpostor(renderer: THREE.WebGLRenderer,
-  lods: readonly PtLod[], maps: PtWireMaps, heightM: number,
+/** Work on a bake in one frame: behind the loading screen, and once the player sees the game, ms. */
+const HURRY_MS = 250, SLICE_MS = 8;
+/** Pause between two plants while the player watches, ms. */
+const REST_MS = 400;
+const sliceMs = (): number => document.getElementById('loader') ? HURRY_MS : SLICE_MS;
+const frame = (): Promise<void> => new Promise((r) => { requestAnimationFrame(() => r()); });
+
+let last: Promise<void> = Promise.resolve();
+/** Bake the PT L0 atlas on the WebGPU renderer, a few views a frame, one plant drawn after the other (they
+ * share their materials). Null on any failure. */
+export function bakePtImpostor(renderer: THREE.WebGLRenderer, lods: readonly PtLod[], maps: PtWireMaps, heightM: number,
   opts: BakeOpts = {}): Promise<PtImpostorBakeResult | null> {
+  const before = last;
+  let drawn = (): void => undefined;
+  last = new Promise((r) => { drawn = r; });
+  const p = before.then(() => bakeNow(renderer, lods, maps, heightM, opts, drawn));
+  p.then((r) => { if (!r) drawn(); }, drawn);
+  return p;
+}
+async function bakeNow(renderer: THREE.WebGLRenderer,
+  lods: readonly PtLod[], maps: PtWireMaps, heightM: number,
+  opts: BakeOpts, drawn: () => void): Promise<PtImpostorBakeResult | null> {
   const t0 = performance.now();
   const REF = opts.refH ?? REF_H;
   const R = Math.max(REF * 0.6, opts.radiusMinM ?? 4);
@@ -295,33 +315,39 @@ export async function bakePtImpostor(renderer: THREE.WebGLRenderer,
   // - correct for this convention; the field is the real test.)
   const cam = new THREE.OrthographicCamera(-R * 1.05, R * 1.05, -R * 1.05, R * 1.05, 0.01, R * 1.05 + R * 1.5);
   const dist = R * 1.05;
-  // 12-31: the borrowed state goes back BEFORE the first await. Bakes overlap (oak variants and ground
-  // species); a second bake used to save the first one's borrowed pixel ratio 1 and hand THAT back, so
-  // some loads ran the whole game at 1600x900 instead of 1360x765. The pixel ratio itself is left
-  // alone: a target's viewport is in its own pixels, and changing it re-allocates the canvas.
-  const saved = saveRendererState(renderer);
-  let borrowed = true;
-  const giveBack = (): void => { if (borrowed) { borrowed = false; restoreRendererState(renderer, saved); } };
+  // The renderer's state goes back before every await: the game draws in between, and must not draw with the
+  // bake's (nor a later bake save it as the game's). The pixel ratio is left alone: a target's viewport is
+  // in its own pixels, and changing it re-allocates the canvas.
+  let saved: ReturnType<typeof saveRendererState> | null = null;
+  const borrow = (): void => { saved = saveRendererState(renderer); renderer.setClearColor(0x000000, 0); renderer.autoClear = false; };
+  const giveBack = (): void => { if (saved) { restoreRendererState(renderer, saved); saved = null; } };
   try {
     // H1: WebGPUBackend.clear() ignores the scissor (whole-attachment loadOp), so
     // renderFrames' per-cell clear wiped every previous cell. Clear ONCE per
     // target, then draw all 64 cells under scissor+viewport with autoClear off.
-    renderer.setClearColor(0x000000, 0);
-    renderer.autoClear = false;
     for (const [target, pass] of [[targetA, 0], [targetB, 1], [targetX, 2]] as const) {
       if (pass === 0) { woodMesh.material = woodAlb; leafMesh.material = leafAlb; }
       else if (pass === 1) { woodMesh.material = normalMat; leafMesh.material = normalMat; }
       else { woodMesh.material = auxWood; leafMesh.material = auxLeaf; }
-      renderer.setRenderTarget(target);
-      renderer.clear(true, true, false);
-      renderAtlasFrames(renderer, target, scene, cam, centre, dist, cell);
+      for (let next = 0; next < GRID * GRID;) {
+        borrow();
+        renderer.setRenderTarget(target);
+        if (next === 0) renderer.clear(true, true, false);
+        uRadius.value = R;
+        next = renderAtlasFrames(renderer, target, scene, cam, centre, dist, cell, next, performance.now() + sliceMs());
+        renderer.setRenderTarget(null);
+        giveBack();
+        if (sliceMs() === SLICE_MS) await frame();
+      }
     }
-    renderer.setRenderTarget(null);
+    borrow();
     // H4: build each mip chain ONCE now (not per render).
     buildMipsOnce(renderer, targetA.texture);
     buildMipsOnce(renderer, targetB.texture);
     buildMipsOnce(renderer, targetX.texture);
     giveBack();
+    // each finished plant brings meshes and pictures the card must take in: not all of them at once
+    setTimeout(drawn, document.getElementById('loader') ? 0 : REST_MS);
     const covThr = await subsampledCovThr(renderer, targetA, W, H);
     // PT.8g: the blend's coverage cut discards fragments whose 3-view weighted
     // alpha falls under cut(lod); at grid 8 a near crown texel seen mainly by

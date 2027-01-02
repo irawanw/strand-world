@@ -30,9 +30,10 @@ import { SCATTER_V1 } from '../../config/scatter';
 import type { ModelSize } from '../../world/scatter/scatter';
 import { habitatRockSink } from '../../config/habitat/labLayerScore';
 import { createRockScatter } from '../../world/scatter/flora';
+import { takeEarly } from '../../core/early';
 import { loadRockAssets, type RockAssets } from './rockAssets';
 import { createScatterMaterials, type ScatterMaterialSet } from './scatterMaterial';
-import { createScatterMaterialsTsl, type ScatterTslSet } from './scatterMaterialTsl';
+import { bindPictures, createScatterMaterialsTsl, type ScatterTslSet } from './scatterMaterialTsl';
 import type { FrameBudget } from '../../core/frameBudget';
 import type { System } from '../../app/systems';
 import type { Params } from '../../app/params';
@@ -77,7 +78,7 @@ function rockSpec(
       const r = deps.renderer as THREE.WebGLRenderer & { getMaxAnisotropy?: () => number };
       const aniso = typeof r.getMaxAnisotropy === 'function'
         ? r.getMaxAnisotropy() : r.capabilities.getMaxAnisotropy();
-      return loadRockAssets(import.meta.env.BASE_URL, aniso);
+      return takeEarly('rocks', () => loadRockAssets(import.meta.env.BASE_URL, aniso));
     },
     materials: (a) => {
       const s = backend === 'webgpu' ? createScatterMaterialsTsl(a) : createScatterMaterials(a);
@@ -149,7 +150,7 @@ export function createScatterSystem(
   armHabitatRockIndex(deps);
   let tslSet: ScatterTslSet | null = null;
   const spec = rockSpec(deps.params, backend, (m) => { tslSet = m as ScatterTslSet; });
-  if (backend === 'webgpu') spec.afterUpdate = () => tslSet?.sync();
+  if (backend === 'webgpu') { spec.afterUpdate = () => tslSet?.sync(); spec.onMesh = bindPictures; }
   const stream = new VegStreamSystem({ ...deps, veg, budget }, spec);
   /* CP1.3 (docs/realism/R1_light_shadow.md): the scanned stones are the world's first
    * shadow casters, and the first thing in this build that puts a dark shape on the ground.

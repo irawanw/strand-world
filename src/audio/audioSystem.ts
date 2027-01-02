@@ -29,6 +29,8 @@ interface Rig { ctx: AudioContext; master: GainNode; bank: SoundBank; wind: Wind
 export class AudioSystem implements System {
   readonly name = 'audio';
   private rig: Rig | null = null;
+  /** Made with the game, asleep until `wake`: starting the browser's sound takes over a second on a busy page. */
+  private readonly ctx = new AudioContext({ latencyHint: 'interactive' });
   private quiet = false;
   private readonly h: HeightV1;
   private readonly feet: Footings;
@@ -57,7 +59,7 @@ export class AudioSystem implements System {
   };
 
   private build(): Rig {
-    const ctx = new AudioContext({ latencyHint: 'interactive' }), master = ctx.createGain(), limit = ctx.createDynamicsCompressor();
+    const { ctx } = this, master = ctx.createGain(), limit = ctx.createDynamicsCompressor();
     limit.threshold.value = -8; limit.ratio.value = 8; limit.knee.value = 6;
     master.gain.value = 0;
     master.connect(limit).connect(ctx.destination);

@@ -115,6 +115,7 @@ function rubbleAt(x: number, z: number, slopeDeg: number): number {
 function rockDensity(cfg: ScatterKindTuning): DensityRule {
   const scree = densityRule(cfg, 'ground');
   return (x, z, q) => {
+    if (cfg.clear && Math.hypot(x - cfg.clear.x, z - cfg.clear.z) < cfg.clear.r) return 0;
     const bare = soilAt(x, z, q.moisture) * (1 - 0.95 * (q.sand ?? 0)); // open sand carries few stones
     const holds = 1 - smoothstep(cfg.slopeMaxDeg - 9, cfg.slopeMaxDeg, q.slopeDeg); // steeper, loose stone slides off
     return holds * Math.max(scree(x, z, q), GROUND_SOIL_V1.stoneShare * bare * bare, rubbleAt(x, z, q.slopeDeg) * (1 - 0.9 * (q.sand ?? 0)));

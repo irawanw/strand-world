@@ -15,20 +15,21 @@ export type HeightAt = (x: number, z: number) => number;
 export interface Deck { readonly x: number; readonly z: number; readonly fx: number; readonly fz: number; readonly y: number }
 export const DECK = { halfWideM: 3.5, aheadM: 1.45, behindM: 2 } as const;
 
-let row: StairsRow | null = null, line: StairLine | null = null, deckAt: { x: number; z: number; yaw: number } | null = null, deck: Deck | null = null;
+let row: StairsRow | null = null, line: StairLine | null = null, deck: Deck | null = null;
+let deckAt: { x: number; z: number; yaw: number; liftM: number } | null = null;
 /** What a place built for its visitors; call it before anything asks where the ground is. */
 export function openStairs(place: string | undefined, at: { x: number; z: number }): void {
   const p = PLACE_SCENES[place ?? ''], s = p?.stairs, d = p?.deck;
   line = null; deck = null;
   row = s ? { foot: [at.x + s.foot[0], at.z + s.foot[1]], top: [at.x + s.top[0], at.z + s.top[1]], railM: s.railM } : null;
-  deckAt = d ? { x: at.x + d.x, z: at.z + d.z, yaw: d.yaw } : null;
+  deckAt = d ? { x: at.x + d.x, z: at.z + d.z, yaw: d.yaw, liftM: d.liftM } : null;
 }
 export const stairsRow = (): StairsRow | null => row;
-/** The terrace, as high as the ground behind it. */
+/** The terrace, `liftM` above the ground behind it. */
 export function layDeck(groundAt: HeightAt): Deck | null {
   if (!deckAt) return null;
   const fx = -Math.sin(deckAt.yaw), fz = -Math.cos(deckAt.yaw), b = DECK.behindM;
-  return (deck = { x: deckAt.x, z: deckAt.z, fx, fz, y: groundAt(deckAt.x - fx * b, deckAt.z - fz * b) + 0.1 });
+  return (deck = { x: deckAt.x, z: deckAt.z, fx, fz, y: groundAt(deckAt.x - fx * b, deckAt.z - fz * b) + deckAt.liftM });
 }
 
 /** Lay the line over the ground, one point a metre. */

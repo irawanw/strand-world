@@ -19,6 +19,8 @@ import type { MatId } from './materials';
 /** One scatter kind (rock, bush, tree): the same cell grid and the same stream, a
  * different density rule, model library and LOD form. */
 export interface ScatterKindTuning {
+  /** A famous view: nothing of this kind within `r` metres of it (world/grove.ts sets it). */
+  clear?: { readonly x: number; readonly z: number; readonly r: number } | null;
   /** Grid cell edge in metres. The placement hash is per cell, so this is also
    * the smallest distance between two rocks of this kind. */
   cellM: number;

@@ -23,6 +23,7 @@
  * (app/loading.ts) from the byte count - the startup budget is 8 s to first frame. */
 import { pageSearch } from '../core/pageSearch';
 import { DEM_V1 } from '../config/dem';
+import { standNear } from '../config/globePlaces';
 import { describeDem, type DemSource } from '../world/dem/demMap';
 import { centreFor, type Centre } from '../world/earth/groundWindow';
 import type { LiveGround } from '../world/earth/liveGround';
@@ -36,8 +37,10 @@ function openAt(search: string): Centre | null {
 }
 
 /** The ground of `?at=lat,lon`; null (= the home map) without one or when it cannot be had. */
-async function placeGround(p: GeoPoint | null, at: Centre | null): Promise<LiveGround | null> {
+async function placeGround(p: GeoPoint | null, cam: Centre | null): Promise<LiveGround | null> {
   if (!p) return null;
+  // finished first where the player will stand, or the ground there is made, planted and made again
+  const stand = standNear(p), at = cam ?? (stand && { cx: stand.x, cz: stand.z });
   try {
     const g = await openGround(p, at ?? { cx: 0, cz: 0 });
     DEM_V1.window = 'place'; // names no surveyed wood map (woodMapUrl.ts): woods grow by the height rule

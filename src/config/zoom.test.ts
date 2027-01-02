@@ -22,3 +22,9 @@ describe('easeZoom', () => {
     expect(z).toBeCloseTo(1, 4);
   });
 });
+
+it('arrives at its target within two seconds and then stands still', () => {
+  let z = 0.82;
+  for (let t = 0; t < 2.2; t += 1 / 60) z = easeZoom(z, false, 1 / 60);
+  expect(z).toBe(1);
+});

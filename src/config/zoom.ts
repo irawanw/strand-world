@@ -19,9 +19,13 @@ export const ZOOM_V1 = {
 /** What the view eases to while the key is up: 1, or the lens of a viewpoint (app/arrivalView.ts). */
 export const ZOOM_REST = { k: 1 };
 
+/** Nearer than this the lens has arrived: a last crawl nobody sees would have every view-dependent list rebuilt each frame. */
+const ARRIVED = 2e-4;
+
 /** Next eased multiplier toward the held target, frame-rate independent. cur/target in [0,1]. */
 export function easeZoom(cur: number, held: boolean, dt: number): number {
   const target = held ? ZOOM_V1.fovDeg / 70 : ZOOM_REST.k;
   const k = 1 - Math.exp(-Math.max(0, dt) / ZOOM_V1.timeS);
-  return cur + (target - cur) * k;
+  const next = cur + (target - cur) * k;
+  return Math.abs(target - next) < ARRIVED ? target : next;
 }

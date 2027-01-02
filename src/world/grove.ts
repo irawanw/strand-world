@@ -1,10 +1,11 @@
 /* grove.ts - the trees a famous view is framed by, each where the photo has it.
- * Purpose: a place may name single trees round its terrace; no random tree stands in front of them.
+ * Purpose: a place may name single trees round its terrace; no random tree or rock stands in front of them.
  * Inputs: the place's row (config/placeScenes.ts), where the place lies in the frame. Outputs: openGrove (page), groveNow
  *   (the trees as plain data for the forest's workers), plantGrove (worker).
  * Invariants: without a row nothing changes. Their size is their real height, their yaw stays in 0..2 pi: the forest thins by it.
  * How to change safely: positions and heights live in the row. */
 import { PLACE_SCENES } from '../config/placeScenes';
+import { SCATTER_V1 } from '../config/scatter';
 
 export interface Grove { readonly x: number; readonly z: number; readonly clearM: number;
   readonly trees: readonly { readonly species: string; readonly x: number; readonly z: number; readonly tallM: number }[] }
@@ -13,6 +14,7 @@ export const groveNow = (): Grove | null => now;
 
 export function openGrove(place: string | undefined, at: { x: number; z: number }): void {
   const p = PLACE_SCENES[place ?? ''], d = p?.deck, g = p?.grove;
+  SCATTER_V1.rock.clear = d && g ? { x: at.x + d.x, z: at.z + d.z, r: g.clearM } : null;
   if (!d || !g) { now = null; return; }
   const x = at.x + d.x, z = at.z + d.z;
   now = { x, z, clearM: g.clearM, trees: g.trees.map(([species, rightDeg, m, tallM]) => {

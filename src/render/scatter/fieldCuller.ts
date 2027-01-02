@@ -30,24 +30,23 @@ function sameFraming(sig: Float64Array, cam: THREE.Camera): boolean {
   return true;
 }
 /** Cull reuse (user 12-29 walk fps): the padded frustum widens tan(half-fov) by CULL_PAD on
- *  both axes; a cull is reused while the eye stays within CULL_MOVE_M of where it was taken,
- *  the view turned less than the pad's angular margin, and the projection is unchanged.
+ *  both axes; a cull is reused while the eye stays within CULL_MOVE_M of where it was taken and the
+ *  view, however it turned and whatever its lens does, stays inside the padded one.
  *  The impostor density keep(d) buckets are 250 m, so a few metres of staleness is invisible. */
 const CULL_PAD = 1.3, CULL_MOVE_M = 6;
-interface Reuse { ok: boolean; x: number; y: number; z: number; fwd: THREE.Vector3; cosMax: number; proj: Float64Array }
+interface Reuse { ok: boolean; x: number; y: number; z: number; fwd: THREE.Vector3; v: number; h: number }
 function makeReuse(): Reuse {
-  return { ok: false, x: 0, y: 0, z: 0, fwd: new THREE.Vector3(), cosMax: 1, proj: new Float64Array(16) };
+  return { ok: false, x: 0, y: 0, z: 0, fwd: new THREE.Vector3(), v: 0, h: 0 };
 }
 const _fwd = new THREE.Vector3();
+/** Half-angle of the view, widened by `pad`; `e` is the projection's entry of that axis: 1 / tan. */
+const half = (e: number, pad = 1): number => Math.atan(pad / e);
 function armReuse(r: Reuse, cam: THREE.Camera): void {
   const p = cam.projectionMatrix.elements;
-  // half-angles from the projection: tan(v) = 1 / p5, tan(h) = 1 / p0
-  const tv = 1 / p[5]!, th = 1 / p[0]!;
-  const margin = Math.min(Math.atan(tv * CULL_PAD) - Math.atan(tv), Math.atan(th * CULL_PAD) - Math.atan(th));
-  r.cosMax = Math.cos(margin * 0.9);
+  r.v = half(p[5]!, CULL_PAD); r.h = half(p[0]!, CULL_PAD);
   cam.getWorldDirection(r.fwd);
   r.x = cam.position.x; r.y = cam.position.y; r.z = cam.position.z;
-  r.proj.set(p); r.ok = true;
+  r.ok = true;
 }
 const _pad = new THREE.Matrix4(), _vp = new THREE.Matrix4();
 /** A walking camera re-culled + repacked ~82k instances EVERY frame (25 ms of a 48 ms frame,
@@ -63,10 +62,10 @@ function reuseOrPad(r: Reuse, cam: THREE.Camera, frustum: THREE.Frustum, missing
 }
 function reuseStill(r: Reuse, cam: THREE.Camera): boolean {
   const p = cam.projectionMatrix.elements;
-  for (let i = 0; i < 16; i++) if (r.proj[i] !== p[i]) return false;
   const dx = cam.position.x - r.x, dy = cam.position.y - r.y, dz = cam.position.z - r.z;
   if (dx * dx + dy * dy + dz * dz > CULL_MOVE_M * CULL_MOVE_M) return false;
-  return cam.getWorldDirection(_fwd).dot(r.fwd) >= r.cosMax;
+  const room = Math.min(r.v - half(p[5]!), r.h - half(p[0]!)) * 0.9;
+  return room > 0 && cam.getWorldDirection(_fwd).dot(r.fwd) >= Math.cos(room);
 }
 
 /** ?prof=1 proof of the reuse: cells the REAL frustum touches (inside the far skip) that the
@@ -106,7 +105,7 @@ export function installFieldCuller(imp: THREE.Mesh, field: ForestField, crownR: 
   if (farShade) armFarShade(imp, field, crownR, heightAt);
   const frustum = new THREE.Frustum(), reuse = makeReuse(); // reuse: user 12-29 walk fps
   let cullOn = true, lastCam: THREE.Camera | null = null;
-  let prevSig = 0, prevValid = false, lastCullMs = 0, seen = field.version + field.shown;
+  let prevSig = 0, prevValid = false, lastCullMs = 0, seen = field.version, shown = field.shown;
   // F1.3: the cull signature (matrixWorld + projection, post-updateMatrixWorld). An unchanged
   // camera yields the identical frustum and visible set, so the rebuild below is skipped.
   const camSig = new Float64Array(32); let camSigValid = false; // f64: three's elements are doubles
@@ -117,20 +116,25 @@ export function installFieldCuller(imp: THREE.Mesh, field: ForestField, crownR: 
   // PT.8h H2: upload only the drawn prefix. three clears ranges after upload, so each pack just
   // sets its range; setKeep accumulates single ranges.
   const packVisible = (list: readonly number[], ex: number, ez: number): void => {
-    const dst = pack.pack(list, ex, ez, density);
+    send(0, pack.pack(list, ex, ez, density)); visibleCells = list.length;
+  };
+  const send = (from: number, dst: number): void => {
     for (const a of [aO, aY, aS, aK, aL]) {
       if (!a) continue;
-      a.clearUpdateRanges(); a.addUpdateRange(0, dst * a.itemSize); a.needsUpdate = true;
+      if (from === 0) a.clearUpdateRanges();
+      if (dst > from) { a.addUpdateRange(from * a.itemSize, (dst - from) * a.itemSize); a.needsUpdate = true; }
     }
-    geo.instanceCount = dst; drawn = dst; visibleCells = list.length;
+    geo.instanceCount = dst; drawn = dst;
   };
-  /** Trees came, went or are growing in: the view must be packed again although nobody moved. */
+  /** The view must be packed again although nobody moved. */
   const recheck = (): void => { prevValid = false; camSigValid = false; reuse.ok = false; };
   const cullUpdate = (cam: THREE.Camera): void => {
     lastCam = cam;
     (imp.userData.sunUpdate as ((eye: THREE.Vector3) => void) | undefined)?.(cam.position);
-    if (field.version + field.shown !== seen) { seen = field.version + field.shown; recheck(); }
+    // trees came or went: look again, and pack only if some of them are in view (the checksum knows)
+    if (field.version !== seen) { seen = field.version; camSigValid = false; reuse.ok = false; }
     if (!cullOn || !imp.visible) return;
+    if (field.shown !== shown) { shown = field.shown; if (prevValid) send(pack.solid, pack.packYoung()); }
     cam.updateMatrixWorld();
     if (camSigValid && sameFraming(camSig, cam)) return; // standing still: same frustum, same set
     camSig.set(cam.matrixWorld.elements); camSig.set(cam.projectionMatrix.elements, 16); camSigValid = true;
